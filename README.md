@@ -128,8 +128,9 @@ trail-album/
 │     ├─ saver.js          … フォルダへの保存・ZIP の作成
 │     └─ naming.js         … フォルダ名・ファイル名の作成と使えない文字の除去
 ├─ docs/
-│  ├─ funcspec-202611.md   … 機能仕様書
-│  └─ funcspec-202611.pdf  … 機能仕様書（PDF）
+│  ├─ UsersGuide-202612.md … 利用者の手引
+│  ├─ funcspec-202612.md   … 機能仕様書
+│  └─ funcspec-202612.pdf  … 機能仕様書（PDF）
 ├─ .github/workflows/
 │  └─ pages.yml            … public を GitHub Pages に公開する
 ├─ vercel.json             … outputDirectory を public にする
@@ -143,7 +144,8 @@ trail-album/
   - ExcelJS 4.4.0（Excel ファイルの作成）
   - Leaflet 1.9.4（地理院地図の表示）
 - ページの通信先は Content-Security-Policy（`connect-src 'self' blob: data:`）でこのサイトの中だけに制限しています。
-- 機能の詳しい仕様は、[機能仕様書](docs/funcspec-202611.md) にまとめています。
+- 機能の詳しい仕様は、[機能仕様書](docs/funcspec-202612.md) にまとめています。
+- 利用者向けの操作の説明は、[利用者の手引](docs/UsersGuide-202612.md) にまとめています。
 
 ## 5. 開発・デプロイ
 
