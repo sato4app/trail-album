@@ -129,8 +129,11 @@ trail-album/
 │     └─ naming.js         … フォルダ名・ファイル名の作成と使えない文字の除去
 ├─ docs/
 │  ├─ UsersGuide-202612.md … 利用者の手引
+│  ├─ UsersGuide-202612.pdf … 利用者の手引（PDF）
 │  ├─ funcspec-202612.md   … 機能仕様書
 │  └─ funcspec-202612.pdf  … 機能仕様書（PDF）
+├─ tools/
+│  └─ gpx_add_photos.py    … KMZ の写真の撮影日時・位置・名前を、同じ名前の GPX に記録地点として書き込む（Python）
 ├─ .github/workflows/
 │  └─ pages.yml            … public を GitHub Pages に公開する
 ├─ vercel.json             … outputDirectory を public にする
@@ -146,6 +149,9 @@ trail-album/
 - ページの通信先は Content-Security-Policy（`connect-src 'self' blob: data:`）でこのサイトの中だけに制限しています。
 - 機能の詳しい仕様は、[機能仕様書](docs/funcspec-202612.md) にまとめています。
 - 利用者向けの操作の説明は、[利用者の手引](docs/UsersGuide-202612.md) にまとめています。
+- `tools/gpx_add_photos.py` は、Web アプリとは別に Python（標準ライブラリのみ）で動かす補助ツールです。
+  同じフォルダにある同じ名前の KMZ と GPX を使い、GPX を上書きします。使い方はファイル冒頭の説明にあります
+  （`python tools/gpx_add_photos.py <フォルダ> <ファイル名>`）。
 
 ## 5. 開発・デプロイ
 

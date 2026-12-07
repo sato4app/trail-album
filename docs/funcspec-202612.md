@@ -1,6 +1,6 @@
 # trail-album 機能仕様書
 
-**最終更新日:** 2026年12月1日
+**最終更新日:** 2026年12月7日
 
 ---
 
@@ -60,6 +60,7 @@ trail-album（画面の表示は「Trail Album」）
 | `public/js/*.js` | 機能ごとのモジュール（1.7） |
 | `vercel.json` | Vercel の設定（出力先を `public` にする） |
 | `.github/workflows/pages.yml` | `main` への push で `public` を GitHub Pages に公開する |
+| `tools/gpx_add_photos.py` | Web アプリとは別に使う補助ツール（Python、標準ライブラリのみ）。同じフォルダにある同じ名前の KMZ と GPX を使い、KMZ の写真の撮影日時・位置・名前を GPX の移動経路に記録地点として書き込む（GPX を上書きする） |
 | `README.md` | 概要・使い方 |
 | `LICENSE` | MIT License |
 | `docs/funcspec-202612.md` | この機能仕様書 |
@@ -74,7 +75,7 @@ trail-album（画面の表示は「Trail Album」）
 | `merge-writer.js` | 読み込んだ KMZ・GPX が2つ以上のとき、それぞれ1つのファイルにまとめる（元の要素をそのまま書き写す） | `buildMergedKmz` / `buildMergedGpx` |
 | `xml-utils.js` | KML・GPX で共用する XML の読み取り（名前空間の接頭辞が付いていても読めるよう、要素名は `localName` で比べる） | `parseXml` / `firstChild` / `firstDescendant` / `allDescendants` / `textOf` |
 | `merge.js` | 複数の KMZ・GPX をまとめ、同じ写真・経路を除く | `excludeLoadedPhotos` / `buildAlbum` / `addSegments` / `buildTrack` |
-| `naming.js` | 日本時間の日時の書式、保存の名前の既定値と候補、ファイル名の作成、使えない文字の除去、保存の計画 | `planPhotos` / `defaultSaveName` / `saveNameCandidates` / `checkSaveName` / `buildSavePlan` / `buildPhotoFileName` / `sanitizeName` / `formatJstDateTime` / `formatJstDateTimeSeconds` / `formatJstRange` |
+| `naming.js` | 日本時間の日時の書式、保存の名前の既定値と候補、ファイル名の作成、使えない文字の除去、保存の計画 | `planPhotos` / `defaultSaveName` / `saveNameCandidates` / `checkSaveName` / `buildSavePlan` / `buildPhotoFileName` / `sanitizeName` / `formatJstDateTime` / `formatJstDateTimeSeconds` / `formatJstRangeParts` |
 | `thumbnail.js` | 縮小版（長辺 600px の JPEG。画面・地図の吹き出し・Excel・コピーで共用）の作成、クリップボード用の PNG への変換 | `createThumbnail` / `convertToPng` |
 | `photo-actions.js` | 写真の一覧のボタン（縮小版のコピー・写真の保存） | `canCopyImage` / `copyImage` / `saveImage` / `flashButton` |
 | `map-view.js` | 地理院地図の表示（マーカー・経路の線・中心と縮尺の合わせ方・右下の「＋」「−」ボタン・ズームレベル・縮尺の目盛り・右上の「別ウインドウで開く」・写真の縮小版の吹き出し・凡例）。画面の地図と別ウインドウの地図で共用する | `canShowMap` / `updateMap` / `openPhotoPopup` / `renderLegend` / `trackColor` |
@@ -139,7 +140,7 @@ trail-album（画面の表示は「Trail Album」）
 | 720px 以下 | KMZ と GPX を上下に並べ、境界線を出さない。地図を画面に固定せず、正方形のままにする（4.4.1） |
 | 640px 以下 | カードの内側の余白を詰める |
 | 560px 以下 | 保存の欄の項目名（名前・保存するもの・保存先フォルダ・保存される内容）を、内容の左ではなく上に置く |
-| 480px 以下 | 写真の一覧の写真を 64px にし、表の左右の余白を詰める |
+| 480px 以下 | 写真の一覧の写真を 64px にし、表の左右の余白を詰める（経路ごとの内訳の表は、画面の幅にかかわらず詰めている。4.3） |
 
 ---
 
@@ -303,12 +304,14 @@ minoh-hiking は出力のたびにその時点の全部の写真・経路を書�
 
 | 列 | 内容 |
 | --- | --- |
-| No. | 1-1 など（GPX の番号と GPX の中での順番） |
+| No. | 1-1 など（GPX の番号と GPX の中での順番）。`12-123`（GPX 2桁・経路 3桁）まで折り返さずに1行で出す |
 | 記録の日時 | 日本時間の範囲 `2026/11/18 10:32〜12:45`（日をまたぐときは終わりにも日付を付ける）。記録時刻が無ければ「(記録時刻なし)」 |
 | 地点数 | 記録地点の数 |
 | 移動距離 | km、小数1位 |
 
-- 表が列に収まらないときは、表の中だけを横に動かせる。
+- 表は列の幅いっぱいに広げず、中身の幅に合わせて左に寄せる（地点数・移動距離が右へ離れないように、列の間を詰める）。ファイル名の行は表を広げず、表の幅の中で折り返す。
+- GPX の列が表より狭いときは、記録の日時だけを、日付と時刻の間（日をまたぐときは「〜」の後）で折り返す。
+- それでも表が列に収まらないときは、表の中だけを横に動かせる。
 
 ### 4.4 地図
 GPX の列の下に「地図(地理院地図)」を出す。KMZ の写真か GPX の経路があるときだけ表示する。

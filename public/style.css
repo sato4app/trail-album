@@ -556,25 +556,51 @@ body.is-resizing {
   border-bottom: none;
 }
 
-.data-table .col-no {
-  width: 3.5em;
-  text-align: right;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
+/* 経路ごとの内訳(GPX): GPX のファイル名の行の下に、その経路(1-1, 1-2 …)の行を並べる。
+   表は中身の幅に合わせて左に寄せ、列の間を詰める(地点数・移動距離が右へ離れないように)。
+   GPX の列が表より狭いときは、記録の日時だけを折り返す(app.js の timeCell) */
+.seg-wrap {
+  width: fit-content;
+  max-width: 100%;
 }
 
-/* 経路ごとの内訳(GPX): GPX のファイル名の行の下に、その経路(1-1, 1-2 …)の行を並べる */
+.seg-table th,
+.seg-table td {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
 .seg-table .group-row th {
   padding-top: 6px;
   padding-bottom: 6px;
   background: var(--surface-sub);
   font-size: 0.9rem;
   font-weight: 600;
+}
+
+/* ファイル名が長くても表を広げず、表の幅の中で折り返す(幅 0 から、セルの幅いっぱいまで広げる) */
+.seg-table .group-name {
+  width: 0;
+  min-width: 100%;
   overflow-wrap: anywhere;
+}
+
+/* No. は「12-123」(GPX 2桁・経路 3桁)まで1行に収める */
+.seg-table .col-no {
+  width: calc(6ch + 16px);
+  white-space: nowrap;
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .seg-table .col-time {
   font-variant-numeric: tabular-nums;
+}
+
+/* 記録の日時は、日付と時刻の間(日をまたぐときは「〜」の後)だけで折り返す */
+.seg-table .col-time span {
+  white-space: nowrap;
 }
 
 .seg-table .col-num {

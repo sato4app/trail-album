@@ -27,7 +27,7 @@ import {
   buildSavePlan,
   formatJstDateTime,
   formatJstDateTimeSeconds,
-  formatJstRange
+  formatJstRangeParts
 } from './naming.js';
 import { buildWorkbookBlob } from './excel-writer.js';
 import { buildMergedKmz, buildMergedGpx } from './merge-writer.js';
@@ -403,7 +403,11 @@ function segmentGroupRow(no, name, color) {
   tr.className = 'group-row';
   const th = document.createElement('th');
   th.colSpan = 4;
-  th.append(fileBadge(no, color), name);
+  // ファイル名が長くても表を広げない(style.css の .group-name)
+  const nameEl = document.createElement('div');
+  nameEl.className = 'group-name';
+  nameEl.append(fileBadge(no, color), name);
+  th.append(nameEl);
   tr.append(th);
   return tr;
 }
@@ -411,16 +415,31 @@ function segmentGroupRow(no, name, color) {
 // 経路ごとの内訳の、経路の行(No. は 1-1 など)
 function segmentRow(segment, label) {
   const tr = document.createElement('tr');
-  const hasTime = segment.startMs !== null;
-  const timeCell = cell(hasTime ? formatJstRange(segment.startMs, segment.endMs) : '(記録時刻なし)', 'col-time');
-  if (!hasTime) timeCell.classList.add('is-empty');
   tr.append(
     cell(label, 'col-no'),
-    timeCell,
+    timeCell(segment),
     cell(`${segment.points.length.toLocaleString('ja-JP')} 点`, 'col-num'),
     cell(formatDistance(segment.distanceM), 'col-num')
   );
   return tr;
+}
+
+// 経路ごとの内訳の、記録の日時のセル。列の幅が足りないときは、
+// 日付と時刻の間(日をまたぐときは「〜」の後)だけで折り返す(span の中は style.css で折り返さない)
+function timeCell(segment) {
+  if (segment.startMs === null) {
+    const td = cell('(記録時刻なし)', 'col-time');
+    td.classList.add('is-empty');
+    return td;
+  }
+  const td = cell('', 'col-time');
+  const [first, second] = formatJstRangeParts(segment.startMs, segment.endMs).map((text) => {
+    const span = document.createElement('span');
+    span.textContent = text;
+    return span;
+  });
+  td.append(first, document.createElement('wbr'), second);
+  return td;
 }
 
 // ===== 地図 =====

@@ -50,12 +50,17 @@ export function formatJstDateTimeSeconds(ms) {
   return `${formatJstDateTime(ms)}:${jstParts(ms).s}`;
 }
 
-// 2026/11/18 10:32〜12:45(画面表示用。日をまたぐときは終わりにも日付を付ける)
-export function formatJstRange(startMs, endMs) {
+// 2026/11/18 10:32〜12:45(画面表示用。日をまたぐときは終わりにも日付を付ける)を、
+// 表の列の幅が足りないときに折り返してよい所で2つに分けて返す。つなげると1行の表示になる。
+//   同じ日:     ['2026/11/18 ', '10:32〜12:45']
+//   日をまたぐ: ['2026/11/18 10:32〜', '2026/11/19 08:10']
+export function formatJstRangeParts(startMs, endMs) {
   const s = jstParts(startMs);
   const e = jstParts(endMs);
-  const sameDay = s.y === e.y && s.mo === e.mo && s.d === e.d;
-  return `${formatJstDateTime(startMs)}〜${sameDay ? `${e.h}:${e.mi}` : formatJstDateTime(endMs)}`;
+  if (s.y === e.y && s.mo === e.mo && s.d === e.d) {
+    return [`${s.y}/${s.mo}/${s.d} `, `${s.h}:${s.mi}〜${e.h}:${e.mi}`];
+  }
+  return [`${formatJstDateTime(startMs)}〜`, formatJstDateTime(endMs)];
 }
 
 // 20261118-1032(写真のファイル名用)
