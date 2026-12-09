@@ -678,27 +678,114 @@ label.file-name {
   white-space: nowrap;
 }
 
+/* ボタンは列の幅いっぱい(.btn-mini)。列は、見出しとボタンの最小の幅のうち広いほう */
 .seg-expand {
   --mini-btn-height: 24px;
+  min-width: 5.5em; /* 「展開 ▸」と「閉じる」で幅を変えない */
+}
+
+/* 右の枠に分けた経路を出している経路の行 */
+.seg-table tr.is-expanded > td {
+  background: var(--accent-soft);
+}
+
+/* 内訳の表と、その右の分けた経路の枠(app.js の renderPartPanel)を横に並べる。
+   GPX の列が狭いときは、まず内訳の表の記録の日時を折り返して枠の場所を空け、
+   それでも足りないとき(GPX の列が 620px より狭いとき。表と枠を最も詰めると 590px ほど)は、枠を表の下に出す */
+.seg-area {
+  container-type: inline-size;
+}
+
+.seg-layout {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.seg-layout > .seg-wrap {
+  flex: 0 1 auto;
+  min-width: 0; /* 枠の場所が足りないときは、表の記録の日時を折り返して縮める */
+}
+
+/* 場所が足りないときは、表と枠の両方を少しずつ詰める(枠は 300px を目安に、210px までは縮める) */
+.part-panel {
+  flex: 1 1 300px;
+  min-width: 210px;
+  max-width: 480px;
+  padding: 10px 12px 12px;
+  border: 2px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+@container (max-width: 620px) {
+  .seg-layout {
+    flex-direction: column;
+  }
+
+  .seg-layout > .seg-wrap {
+    min-width: 0;
+  }
+
+  .part-panel {
+    align-self: stretch;
+    min-width: 0;
+    max-width: none;
+  }
+}
+
+/* 枠の見出し(「経路 1-1 を分けた経路」)と「閉じる」 */
+.part-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.part-panel-title {
+  margin: 0;
+  color: var(--accent);
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.part-panel .part-panel-close {
+  --mini-btn-height: 26px;
+  flex-shrink: 0;
+  width: auto; /* 小さいボタンの共通の幅(.btn-mini の 100%)にしない */
+}
+
+.part-panel-info {
+  margin: 4px 0 8px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+/* 分けた経路の No. は「1-1-1」なので、内訳の表の No. の幅(.seg-table .col-no)より詰める */
+.part-table .col-no {
   width: auto;
-  min-width: 6.5em; /* 「▸ 展開」と「▾ 閉じる」で幅を変えない */
 }
 
-/* 写真の撮影場所で分けた経路(1-1-1 など)の行: No. を字下げし、経路の行より少し小さく出す */
-.seg-table tr.part-row td {
-  font-size: 0.9rem;
+/* 区間の列の見出しは長いので、狭い枠では折り返す */
+.part-table thead .col-range {
+  white-space: normal;
 }
 
-.seg-table tr.part-row .seg-no {
-  padding-left: 14px;
+/* 分けた経路の区間: 区切りの写真(どの写真からどの写真までか)と、
+   その下に記録の日時・地点数・移動距離(小さく薄く。app.js の partMeta) */
+.part-table .part-photos {
+  overflow-wrap: anywhere;
 }
 
-/* 分けた経路の、区切りの写真(どの写真からどの写真までか) */
-.seg-table .part-photos {
+.part-table .part-meta {
   margin-top: 2px;
   color: var(--muted);
-  font-size: 0.8rem;
-  overflow-wrap: anywhere;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.part-table .part-meta span {
+  white-space: nowrap;
 }
 
 /* 写真の一覧(KMZ): 1列目に No.・名称・撮影日時・緯度, 経度を1行ずつ、2列目に写真、3列目にボタン */
