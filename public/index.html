@@ -174,10 +174,13 @@
                   <div class="table-wrap">
                     <table class="data-table seg-table part-table">
                       <thead>
-                        <!-- 2列目に、区切りの写真と、その下に記録の日時・地点数・移動距離(app.js の partRow) -->
+                        <!-- チェック・No.・区間(区切りの写真)・地点数・距離を1行に並べる(app.js の partRow) -->
                         <tr>
+                          <th class="col-check" scope="col"><span class="visually-hidden">保存する</span></th>
                           <th class="col-no" scope="col">No.</th>
-                          <th class="col-range" scope="col">区間(写真) / 記録の日時・地点数・距離</th>
+                          <th class="col-range" scope="col">区間(写真)</th>
+                          <th class="col-num" scope="col">地点数</th>
+                          <th class="col-num" scope="col">距離</th>
                         </tr>
                       </thead>
                       <tbody id="partRows"></tbody>

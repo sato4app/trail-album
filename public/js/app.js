@@ -523,43 +523,42 @@ function segmentRow(segment, label) {
   return { tr, check, expand };
 }
 
-// 分けた経路の枠の、分けた経路の行(No. は 1-1-1 など)。No. の左にチェック(外すと、その部分を保存しない)を置き、
-// 区間の列に、区切りの写真(どの写真からどの写真までか)と、その下に記録の日時・地点数・移動距離を出す
-// (枠を内訳の表の右に並べられるよう、列を2つにして幅を詰める)。{ tr, check } を返す
-function partRow(segment, part, label) {
+// 分けた経路の枠の、分けた経路の行。チェック(外すと、その部分を保存しない)・No.(1-1-1 など。押してもチェックを
+// 切り替えられる)・区間(区切りの写真: どの写真からどの写真までか)・地点数・距離を1行に並べる。
+// 区間が枠に収まらないときは、末尾を「…」で略す(全体は、区間にマウスを重ねると出る: style.css の .part-range)。
+// index は枠の中での行の番号(チェックの id に使う)。{ tr, check } を返す
+function partRow(segment, part, label, index) {
   const check = segCheck(`移動経路 ${label}`, 'チェックを外すと、この部分を保存しません', () => {
     setPartChecked(segment, part, check.checked);
     onRouteSelectionChange();
   });
-  const between = document.createElement('div');
-  between.className = 'part-photos';
-  between.textContent = `${photosLabel(part.startPhotos) || '始め'} → ${photosLabel(part.endPhotos) || '終わり'}`;
-  const range = cell('', 'col-range');
-  range.append(between, partMeta(part.summary));
+  check.id = `partCheck${index}`;
+  const checkCell = cell('', 'col-check');
+  checkCell.append(check);
+
+  const noLabel = document.createElement('label');
+  noLabel.htmlFor = check.id;
+  noLabel.textContent = label;
+  const noCellEl = cell('', 'col-no');
+  noCellEl.append(noLabel);
+
+  const text = `${photosLabel(part.startPhotos) || '始め'} → ${photosLabel(part.endPhotos) || '終わり'}`;
+  const range = document.createElement('div');
+  range.className = 'part-range';
+  range.textContent = text;
+  range.title = text;
+  const rangeCell = cell('', 'col-range');
+  rangeCell.append(range);
 
   const tr = document.createElement('tr');
-  tr.append(noCell(check, label), range);
+  tr.append(
+    checkCell,
+    noCellEl,
+    rangeCell,
+    cell(`${part.summary.points.length.toLocaleString('ja-JP')} 点`, 'col-num'),
+    cell(formatDistance(part.summary.distanceM), 'col-num')
+  );
   return { tr, check };
-}
-
-// 分けた経路の、記録の日時・地点数・移動距離(「2026/11/01 10:00〜10:05 ・ 2 点 ・ 0.1 km」)。
-// 枠が狭いときは、日付と時刻の間と「・」の前後だけで折り返す(span の中は style.css で折り返さない)
-function partMeta(summary) {
-  const span = (text) => {
-    const el = document.createElement('span');
-    el.textContent = text;
-    return el;
-  };
-  const div = document.createElement('div');
-  div.className = 'part-meta';
-  if (summary.startMs === null) {
-    div.append(span('(記録時刻なし)'));
-  } else {
-    const [first, second] = formatJstRangeParts(summary.startMs, summary.endMs);
-    div.append(span(first), document.createElement('wbr'), span(second));
-  }
-  div.append(' ・ ', span(`${summary.points.length.toLocaleString('ja-JP')} 点`), ' ・ ', span(formatDistance(summary.distanceM)));
-  return div;
 }
 
 // 内訳の右の、分けた経路の枠を、展開している経路(state.expandedRoute)から作り直す。
@@ -571,7 +570,7 @@ function renderPartPanel() {
   const row = state.routeRows.find((r) => r.segment && r.segment === state.expandedRoute);
   if (!row) state.expandedRoute = null;
   const parts = row && row.segment.parts.length > 1 ? row.segment.parts : [];
-  state.partRows = parts.map((part, k) => ({ part, ...partRow(row.segment, part, `${row.label}-${k + 1}`) }));
+  state.partRows = parts.map((part, k) => ({ part, ...partRow(row.segment, part, `${row.label}-${k + 1}`, k) }));
   $('partRows').replaceChildren(...state.partRows.map((r) => r.tr));
   if (parts.length > 0) {
     $('partPanelTitle').textContent = `経路 ${row.label} を写真で分割`;

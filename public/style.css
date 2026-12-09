@@ -170,6 +170,19 @@ main {
   font-size: 0.9rem;
 }
 
+/* 画面には出さず、読み上げだけに使う文字(表の見出しが無い列の名前など) */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* ===== ボタン ===== */
 .btn {
   appearance: none;
@@ -690,8 +703,8 @@ label.file-name {
 }
 
 /* 内訳の表と、その右の分けた経路の枠(app.js の renderPartPanel)を横に並べる。
-   GPX の列が狭いときは、まず内訳の表の記録の日時を折り返して枠の場所を空け、
-   それでも足りないとき(GPX の列が 620px より狭いとき。表と枠を最も詰めると 590px ほど)は、枠を表の下に出す */
+   GPX の列が狭いときは、まず内訳の表の記録の日時を折り返して枠の場所を空け、次に枠の区間を「…」で略す。
+   それでも足りないとき(GPX の列が 680px より狭いとき)は、枠を表の下に出す */
 .seg-area {
   container-type: inline-size;
 }
@@ -702,23 +715,24 @@ label.file-name {
   gap: 12px;
 }
 
+/* 場所が足りないときは、表から先に詰める(記録の日時を折り返したところまで) */
 .seg-layout > .seg-wrap {
-  flex: 0 1 auto;
-  min-width: 0; /* 枠の場所が足りないときは、表の記録の日時を折り返して縮める */
+  flex: 0 4 auto;
+  min-width: min-content;
 }
 
-/* 場所が足りないときは、表と枠の両方を少しずつ詰める(枠は 300px を目安に、210px までは縮める) */
+/* 枠は 400px を目安に、場所があれば 560px まで広げ、足りなければ 240px までは縮める */
 .part-panel {
-  flex: 1 1 300px;
-  min-width: 210px;
-  max-width: 480px;
-  padding: 10px 12px 12px;
+  flex: 1 1 400px;
+  min-width: 240px;
+  max-width: 560px;
+  padding: 10px;
   border: 2px solid var(--accent);
   border-radius: var(--radius);
   background: var(--surface);
 }
 
-@container (max-width: 620px) {
+@container (max-width: 680px) {
   .seg-layout {
     flex-direction: column;
   }
@@ -734,7 +748,7 @@ label.file-name {
   }
 }
 
-/* 枠の見出し(「経路 1-1 を分けた経路」)と「閉じる」 */
+/* 枠の見出し(「経路 1-1 を写真で分割」)と「閉じる」 */
 .part-panel-head {
   display: flex;
   align-items: center;
@@ -761,31 +775,51 @@ label.file-name {
   font-size: 0.85rem;
 }
 
-/* 分けた経路の No. は「1-1-1」なので、内訳の表の No. の幅(.seg-table .col-no)より詰める */
-.part-table .col-no {
-  width: auto;
+/* 分けた経路の表: チェック・No.・区間(写真)・地点数・距離を1行に並べる(app.js の partRow) */
+.part-table th,
+.part-table td {
+  padding-left: 6px;
+  padding-right: 6px;
+  white-space: nowrap;
 }
 
-/* 区間の列の見出しは長いので、狭い枠では折り返す */
+/* 区間以外の列は中身の幅だけにし、残りの幅を区間の列に回す
+   (No. は「1-1-1」なので、内訳の表の No. の幅 .seg-table .col-no より詰める) */
+.part-table .col-check,
+.part-table .col-no,
+.part-table .col-num {
+  width: 1%;
+}
+
+.part-table .col-check {
+  padding-right: 2px;
+}
+
+.part-table .col-check .seg-check {
+  display: block;
+}
+
+/* No. の文字を押しても、チェックを切り替えられる */
+.part-table .col-no label {
+  cursor: pointer;
+}
+
+.part-table tr:has(.seg-check:disabled) .col-no label {
+  cursor: not-allowed;
+}
+
+/* 区間: 列の幅に収まらないときは、末尾を「…」で略す(全体は title でマウスを重ねると出る)。
+   幅 0 から列の幅いっぱいまで広げ、区間の長さで列(枠)を広げない */
+.part-table .part-range {
+  width: 0;
+  min-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 区間の列の見出しは、狭い枠では「区間」と「(写真)」の間で折り返す */
 .part-table thead .col-range {
   white-space: normal;
-}
-
-/* 分けた経路の区間: 区切りの写真(どの写真からどの写真までか)と、
-   その下に記録の日時・地点数・移動距離(小さく薄く。app.js の partMeta) */
-.part-table .part-photos {
-  overflow-wrap: anywhere;
-}
-
-.part-table .part-meta {
-  margin-top: 2px;
-  color: var(--muted);
-  font-size: 0.85rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.part-table .part-meta span {
-  white-space: nowrap;
 }
 
 /* 写真の一覧(KMZ): 1列目に No.・名称・撮影日時・緯度, 経度を1行ずつ、2列目に写真、3列目にボタン */
