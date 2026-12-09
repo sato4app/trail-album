@@ -183,7 +183,8 @@ export function saveNameCandidates(album, track, nowMs) {
 //   { folderName, xlsxFileName, photos, kmz: { fileName, count, original } | null, gpx: { fileName, count, original } | null }
 // - album は保存する写真だけをまとめたもの(planPhotos と同じ。保存する写真が無ければ null)
 // - track は保存する経路(経路ごとの内訳でチェックを入れた経路)だけをまとめたもの(merge.js の buildTrack の結果。
-//   保存する経路が無ければ null)
+//   保存する経路が無ければ null)。写真の撮影場所で分けた経路の一部を外したときは、残った部分がそれぞれ1本の経路になり、
+//   partial が true になる(app.js の applyRouteSelection)
 // - includeKmz が true なら、KMZ から作るもの全部(Excel(<名前>.xlsx)・写真(photos フォルダ)・KMZ(<名前>.kmz))を
 //   保存する。false か保存する写真が無ければ、どれも無し(xlsxFileName・kmz は null、photos は [])
 // - includeGpx が true なら、GPX(<名前>.gpx)を保存する。false か保存する経路が無ければ、gpx は null
@@ -191,7 +192,8 @@ export function saveNameCandidates(album, track, nowMs) {
 // - original が true なら、元のファイルのまま保存する。そうでなければ、保存する写真・経路だけで1つのファイルを作る
 //   (merge-writer.js)。元のファイルのまま保存するのは、保存する写真・経路が1つのファイルのもので、
 //   そのファイルの写真・経路をすべて保存するときだけ。KMZ は album.files の whole(元の KMZ の写真をすべて持つか:
-//   app.js の applyPhotoSelection)で、GPX は経路の数を元の GPX(source)の経路の数と比べて確かめる
+//   app.js の applyPhotoSelection)で、GPX は一部だけの経路(partial)が無く、経路の数が元の GPX(source)の
+//   経路の数と同じかで確かめる
 export function buildSavePlan({ album, track, name, includeKmz, includeGpx }) {
   const useKmz = !!album && includeKmz;
   const useGpx = !!track && includeGpx;
@@ -206,7 +208,8 @@ export function buildSavePlan({ album, track, name, includeKmz, includeGpx }) {
       ? {
         fileName: `${name}.gpx`,
         count: track.files.length,
-        original: track.files.length === 1 && track.files[0].segments.length === track.files[0].source.segments.length
+        original: track.files.length === 1 && !track.files[0].segments.some((s) => s.partial) &&
+          track.files[0].segments.length === track.files[0].source.segments.length
       }
       : null
   };

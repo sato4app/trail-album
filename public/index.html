@@ -136,8 +136,11 @@
             <p class="hint">
               GPX は、「保存する」で一緒に保存できます。保存するのは、経路ごとの内訳でチェックを入れた経路だけです
               (GPX ファイルのチェックを外すと、その GPX の経路を内訳に出さず、保存もしません)。
+              経路の右の「展開」を押すと、写真の撮影場所で分けた経路(1-1-1, 1-1-2 …)を表示します。
+              分けた経路のチェックを外すと、その部分だけを保存しません。
             </p>
-            <!-- 経路ごとの内訳(GPX ごとに、ファイル名の行の下へ 1-1, 1-2 … と並べる。No. の左に経路のチェック) -->
+            <!-- 経路ごとの内訳(GPX ごとに、ファイル名の行の下へ 1-1, 1-2 … と並べる。No. の左に経路のチェック。
+                 右端の「展開」で、写真の撮影場所で分けた経路 1-1-1, 1-1-2 … の行を出す: app.js の renderRouteTable) -->
             <h4 class="sub-title">経路ごとの内訳</h4>
             <!-- GPX のチェックをすべて外したときに、表の代わりに出す(app.js の applyRouteSelection) -->
             <p class="preview-empty" id="segNone" hidden>内訳に出す GPX がありません。上の GPX ファイルにチェックを入れると、その経路を表示します。</p>
@@ -149,6 +152,7 @@
                     <th class="col-time" scope="col">記録の日時</th>
                     <th class="col-num" scope="col">地点数</th>
                     <th class="col-num" scope="col">移動距離</th>
+                    <th class="col-expand" scope="col">写真で分割</th>
                   </tr>
                 </thead>
                 <tbody id="segRows"></tbody>

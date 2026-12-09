@@ -29,7 +29,8 @@ function distanceBetween(a, b) {
 
 // GPX ファイル(File)を読み込み、移動経路の情報を返す。
 //   { fileName, bytes, namespace, version, waypoints,
-//     segments: [{ points: [{ lat, lng, timeMs }], distanceM, startMs, endMs, xmlNode, xmlPointNodes }] }
+//     segments: [{ points: [{ lat, lng, timeMs, xmlNode }], distanceM, startMs, endMs, xmlNode, xmlPointNodes }] }
+// 記録地点の xmlNode は元の <trkpt>(経路の一部だけを保存するとき、その部分の <trkpt> を書き写すのに使う: app.js)。
 // segments は GPX の順。startMs・endMs は記録時刻の最初と最後(記録時刻が1つも無ければ null)。
 // 「保存する」のために、次も持っておく(読み込んだ後に元のファイルを移動・削除しても保存できるように):
 // - bytes: GPX そのもののバイト列(GPX が1つなら、元のファイルのまま保存する)
@@ -76,13 +77,15 @@ function readPoints(nodes) {
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) continue;
     const timeText = textOf(firstChild(node, 'time'));
     const ms = timeText ? Date.parse(timeText) : NaN;
-    points.push({ lat, lng, timeMs: Number.isFinite(ms) ? ms : null });
+    points.push({ lat, lng, timeMs: Number.isFinite(ms) ? ms : null, xmlNode: node });
   }
   return points;
 }
 
-// 1本の経路の移動距離[m]と、記録時刻の最初と最後
-function summarize(points) {
+// 1本の経路(記録地点の並び points)の移動距離[m]と、記録時刻の最初と最後。
+//   { points, distanceM, startMs, endMs }
+// 経路を写真の撮影場所で分けたときの、分けた経路ごとの値にも使う(app.js)
+export function summarize(points) {
   let distanceM = 0;
   for (let i = 1; i < points.length; i++) distanceM += distanceBetween(points[i - 1], points[i]);
   return { points, distanceM, ...timeRange(points.map((p) => p.timeMs)) };

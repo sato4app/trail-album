@@ -7,7 +7,7 @@
 // (applyPhotoSelection・applyRouteSelection)。
 // 保存される内容(フォルダ・ファイルの木)は、名前やチェックを変えるたびに画面の中で作り直す。
 import { readKmz, KmzError } from './kmz-reader.js';
-import { readGpx, GpxError } from './gpx-reader.js';
+import { readGpx, GpxError, summarize } from './gpx-reader.js';
 import { excludeLoadedPhotos, buildAlbum, addSegments, buildTrack } from './merge.js';
 import { createThumbnail } from './thumbnail.js';
 import { canCopyImage, copyImage, saveImage, flashButton } from './photo-actions.js';
@@ -58,19 +58,22 @@ const state = {
   album: null,     // kmzFiles をまとめたもの(merge.js の buildAlbum の結果)。KMZ が無ければ null
   saveAlbum: null, // 保存する写真(チェックを入れた KMZ の、チェックを入れた写真)をまとめたもの。無ければ null(applyPhotoSelection)
   // 読み込んだ GPX の経路(merge.js の addSegments で重なりを除いたもの。読み込んだ順)。
-  // チェックの状態として、経路に checked(経路のチェック)、経路の GPX(source: readGpx の結果)に checked(GPX のチェック)を
-  // 持つ(どちらも最初は true)
+  // 経路の GPX(source: readGpx の結果)は、チェックの状態 checked(GPX のチェック。最初は true)を持つ。
+  // 経路は、写真の撮影場所で分けた部分 parts(分ける写真が無ければ1つ)と、その内訳を開いているか expanded を持つ。
+  // 経路のチェックは parts のチェックから決まり、parts のチェックは記録地点の間ごとのチェック spanChecked から決まる(splitRoute)
   segments: [],
   track: null,     // segments をまとめたもの(merge.js の buildTrack の結果)。GPX が無ければ null
-  saveTrack: null, // 保存する経路(チェックを入れた GPX の、チェックを入れた経路)をまとめたもの。無ければ null(applyRouteSelection)
+  // 保存する経路(チェックを入れた GPX の、チェックを入れた部分)をまとめたもの。無ければ null(applyRouteSelection)
+  saveTrack: null,
   // 写真の一覧の行(album のすべての写真。保存の順。地図にも使う)。
   //   { key, photo, file, tr, el, no, displayName, fileName }
   //   key は行の見分け(写真を選ぶときに使う)、photo は写真(kmzFiles の写真)、file はその写真の KMZ、
   //   tr・el は行の要素。no(保存の通し番号。保存しない写真は null)・displayName・fileName は、
   //   チェックを変えるたびに付け直す(applyPhotoSelection)
   photoRows: [],
-  // 経路ごとの内訳の行(GPX のファイル名の行と、経路の行。表の順)。{ source, segment, tr, check }
-  //   source はその行の GPX、segment は経路(ファイル名の行は null)、check は経路のチェック(ファイル名の行は null)
+  // 経路ごとの内訳の行(GPX のファイル名の行・経路の行・分けた経路の行。表の順)。{ source, segment, part, tr, check, expand }
+  //   source はその行の GPX、segment は経路(ファイル名の行は null)、part は分けた経路(分けた経路の行だけ)、
+  //   check はチェック、expand は「展開」のボタン(経路の行だけ)
   routeRows: [],
   urls: [],        // プレビューで作った画像の URL(写真の一覧を作り直すときに解放する)
   busy: false,     // 読み込み中・保存中
@@ -263,8 +266,7 @@ async function loadGpx(file, progress) {
     if (added.length + replaced.length === 0) {
       return { message: `「${file.name}」の経路 ${skipped.length} 本は、すべて読み込み済みです(追加した経路はありません)。`, kind: 'guide' };
     }
-    for (const segment of [...added, ...replaced]) segment.checked = true; // 経路のチェック(最初は入れる)
-    state.segments = segments;
+    state.segments = segments; // 経路のチェック(parts)は、内訳を作るときに付ける(最初はすべて入れる: splitRoute)
     const parts = [];
     if (added.length > 0) parts.push(`経路を ${added.length} 本(記録地点 ${countPoints(added)} 点)追加しました。`);
     if (replaced.length > 0) {
@@ -339,7 +341,13 @@ function showKmzPreview({ fit = true } = {}) {
     // 番号の左に、KMZ のチェック(外すと、その KMZ の写真を一覧に出さず、保存もしない: fileCheck)
     $('sumFile').replaceChildren(...album.files.map((f, i) => fileLine(fileNo(i), f.fileName, PHOTO_COLOR,
       [`${f.photos.length} 枚`],
-      fileCheck({ file: f, items: f.photos, label: `KMZ ${fileNo(i)}`, what: '写真', onChange: onPhotoSelectionChange })
+      fileCheck({
+        file: f,
+        checkAll: () => { for (const photo of f.photos) photo.checked = true; },
+        label: `KMZ ${fileNo(i)}`,
+        what: '写真',
+        onChange: onPhotoSelectionChange
+      })
     )));
     $('sumCount').textContent = `${album.photos.length} 枚`;
     $('sumCountItem').hidden = album.files.length < 2; // 1つならファイルの行と同じ数なので出さない
@@ -350,6 +358,7 @@ function showKmzPreview({ fit = true } = {}) {
   state.photoRows = (album?.photos ?? []).map((photo, key) => ({ key, photo, file: fileOf.get(photo) }));
   $('photoRows').replaceChildren(...state.photoRows.map(photoRow));
   applyPhotoSelection();
+  renderRouteTable(); // 経路を分ける写真が変わる
   showMap({ fit });
   refreshSaveSection();
 }
@@ -370,23 +379,47 @@ function showGpxPreview({ fit = true } = {}) {
     $('gpxFile').replaceChildren(...track.files.map((f, i) => fileLine(fileNo(i), f.source.fileName, trackColor(i), [
       formatPoints(f.segments),
       formatDistance(f.segments.reduce((sum, s) => sum + s.distanceM, 0))
-    ], fileCheck({ file: f.source, items: f.segments, label: `GPX ${fileNo(i)}`, what: '経路', onChange: onRouteSelectionChange }))));
+    ], fileCheck({
+      file: f.source,
+      checkAll: () => { for (const segment of f.segments) setRouteChecked(segment, true); },
+      label: `GPX ${fileNo(i)}`,
+      what: '経路',
+      onChange: onRouteSelectionChange
+    }))));
     $('gpxPoints').textContent = formatPoints(track.files.flatMap((f) => f.segments));
     $('gpxDistance').textContent = formatDistance(track.distanceM);
     const single = track.files.length < 2; // 1つならファイルの行と同じ数なので、合計は出さない
     $('gpxPointsItem').hidden = single;
     $('gpxDistanceItem').hidden = single;
   }
-  // 経路ごとの内訳: GPX ごとに、ファイル名の行と、その経路(1-1, 1-2 …)の行を並べる。
-  // 経路の行の No. の左に、経路のチェック(入れた経路だけを保存する)。チェックは、GPX を追加しても今の状態を残す
-  state.routeRows = (track?.files ?? []).flatMap((f, i) => [
-    { source: f.source, segment: null, tr: segmentGroupRow(fileNo(i), f.source.fileName, trackColor(i)), check: null },
-    ...f.segments.map((segment, j) => ({ source: f.source, segment, ...segmentRow(segment, segmentNo(i, j)) }))
+  renderRouteTable();
+  showMap({ fit });
+  refreshSaveSection();
+}
+
+// 経路ごとの内訳を、読み込んだ経路(state.track)と、写真の一覧に出している写真から作り直す。
+// GPX ごとに、ファイル名の行と、その経路(1-1, 1-2 …)の行を並べ、経路の No. の左にチェックを置く。
+// 経路は写真の撮影場所で分け(splitRoute)、経路の行の右の「展開」で、分けた経路(1-1-1, 1-1-2 …)の行を出す
+// (分けた経路にもチェックを置く)。写真が変わったとき(KMZ の読み込み・クリア、KMZ・写真のチェック)にも呼ぶ
+// (写真のチェックでは区切りは変わらないが、区切りの写真の No. と名称が変わる)。
+// チェックと、展開しているかは、作り直しても今の状態を残す
+function renderRouteTable() {
+  // 区切りに使う写真: 写真の一覧に出している写真(チェックを入れた KMZ の写真。写真のチェックは問わない)のうち、撮影日時のあるもの
+  const photos = state.photoRows.filter((row) => row.file.checked && Number.isFinite(row.photo.timeMs));
+  state.routeRows = (state.track?.files ?? []).flatMap((f, i) => [
+    { source: f.source, segment: null, part: null, tr: segmentGroupRow(fileNo(i), f.source.fileName, trackColor(i)) },
+    ...f.segments.flatMap((segment, j) => {
+      splitRoute(segment, photos);
+      const label = segmentNo(i, j);
+      const parts = segment.parts.length > 1 ? segment.parts : [];
+      return [
+        { source: f.source, segment, part: null, ...segmentRow(segment, label) },
+        ...parts.map((part, k) => ({ source: f.source, segment, part, ...partRow(segment, part, `${label}-${k + 1}`) }))
+      ];
+    })
   ]);
   $('segRows').replaceChildren(...state.routeRows.map((row) => row.tr));
   applyRouteSelection();
-  showMap({ fit });
-  refreshSaveSection();
 }
 
 // KMZ・GPX のどちらかを読み込んでいるときだけ「内容を確かめる」と、上の「すべてクリア」を出す
@@ -439,7 +472,7 @@ function segmentGroupRow(no, name, color) {
   const tr = document.createElement('tr');
   tr.className = 'group-row';
   const th = document.createElement('th');
-  th.colSpan = 4;
+  th.colSpan = 5;
   // ファイル名が長くても表を広げない(style.css の .group-name)
   const nameEl = document.createElement('div');
   nameEl.className = 'group-name';
@@ -449,35 +482,96 @@ function segmentGroupRow(no, name, color) {
   return tr;
 }
 
-// 経路ごとの内訳の、経路の行(No. は 1-1 など)。No. の左に経路のチェック(入れた経路だけを保存する)を置き、
-// No. の文字を押しても切り替えられるようにする。{ tr, check } を返す
+// 経路ごとの内訳の、経路の行(No. は 1-1 など)。No. の左に経路のチェックを置き、右端に「展開」のボタンを置く。
+// 経路のチェックは、分けた経路のチェックをまとめて表す(すべて入れた・一部だけ(−)・すべて外した: applyRouteSelection)。
+// 押すと、分けた経路のチェックをすべて入れる(すべて入れていたときは、すべて外す)。
+// 「展開」は、分けた経路の行を出す・隠す(写真で分けられない経路では押せない)。{ tr, check, expand } を返す
 function segmentRow(segment, label) {
+  const check = segCheck(`移動経路 ${label}`, 'チェックを入れた経路だけを、「保存する」で保存します', () => {
+    setRouteChecked(segment, check.checked);
+    onRouteSelectionChange();
+  });
+
+  const expand = document.createElement('button');
+  expand.type = 'button';
+  expand.className = 'btn btn-mini seg-expand';
+  const count = segment.parts.length;
+  expand.disabled = count < 2;
+  expand.title = count < 2
+    ? 'この経路の記録の間に撮った写真が無いため、写真の撮影場所で分けられません'
+    : `写真の撮影場所で分けた経路(${count} 本)を表示します`;
+  expand.addEventListener('click', () => {
+    segment.expanded = !segment.expanded;
+    applyRouteSelection();
+  });
+  const expandCell = cell('', 'col-expand');
+  expandCell.append(expand);
+
+  const tr = document.createElement('tr');
+  tr.append(
+    noCell(check, label),
+    timeCell(segment),
+    cell(`${segment.points.length.toLocaleString('ja-JP')} 点`, 'col-num'),
+    cell(formatDistance(segment.distanceM), 'col-num'),
+    expandCell
+  );
+  return { tr, check, expand };
+}
+
+// 経路ごとの内訳の、写真の撮影場所で分けた経路の行(No. は 1-1-1 など。経路の行の「展開」で出す)。
+// No. の左にチェック(外すと、その部分を保存しない)を置き、記録の日時の下に、区切りの写真(どこからどこまでか)を出す。
+// { tr, check } を返す
+function partRow(segment, part, label) {
+  const check = segCheck(`移動経路 ${label}`, 'チェックを外すと、この部分を保存しません', () => {
+    setPartChecked(segment, part, check.checked);
+    onRouteSelectionChange();
+  });
+  const time = timeCell(part.summary);
+  const between = document.createElement('div');
+  between.className = 'part-photos';
+  between.textContent = `${photosLabel(part.startPhotos) || '始め'} → ${photosLabel(part.endPhotos) || '終わり'}`;
+  time.append(between);
+
+  const tr = document.createElement('tr');
+  tr.className = 'part-row';
+  tr.append(
+    noCell(check, label),
+    time,
+    cell(`${part.summary.points.length.toLocaleString('ja-JP')} 点`, 'col-num'),
+    cell(formatDistance(part.summary.distanceM), 'col-num'),
+    cell('', 'col-expand')
+  );
+  return { tr, check };
+}
+
+// 経路ごとの内訳のチェック(経路・分けた経路)。name は読み上げ用の名前(「移動経路 1-1」など)
+function segCheck(name, title, onChange) {
   const check = document.createElement('input');
   check.type = 'checkbox';
   check.className = 'seg-check';
   check.disabled = state.busy;
-  check.title = 'チェックを入れた経路だけを、「保存する」で保存します';
-  check.setAttribute('aria-label', `保存する: 移動経路 ${label}`);
-  check.addEventListener('change', () => {
-    segment.checked = check.checked;
-    onRouteSelectionChange();
-  });
+  check.title = title;
+  check.setAttribute('aria-label', `保存する: ${name}`);
+  check.addEventListener('change', onChange);
+  return check;
+}
+
+// 経路ごとの内訳の No. のセル: チェックと No.(No. の文字を押しても切り替えられる)
+function noCell(check, label) {
   const noText = document.createElement('span');
   noText.textContent = label;
   const noLabel = document.createElement('label');
   noLabel.className = 'seg-no';
   noLabel.append(check, noText);
-  const noCell = cell('', 'col-no');
-  noCell.append(noLabel);
+  const td = cell('', 'col-no');
+  td.append(noLabel);
+  return td;
+}
 
-  const tr = document.createElement('tr');
-  tr.append(
-    noCell,
-    timeCell(segment),
-    cell(`${segment.points.length.toLocaleString('ja-JP')} 点`, 'col-num'),
-    cell(formatDistance(segment.distanceM), 'col-num')
-  );
-  return { tr, check };
+// 区切りの写真の呼び名(「No.3 森」。同じ地点で区切った写真が2枚以上なら「No.3 森 ほか1枚」)。写真が無ければ ''
+function photosLabel(rows) {
+  if (rows.length === 0) return '';
+  return photoLabel(rows[0]) + (rows.length > 1 ? ` ほか${rows.length - 1}枚` : '');
 }
 
 // 経路ごとの内訳の、記録の日時のセル。列の幅が足りないときは、
@@ -498,15 +592,122 @@ function timeCell(segment) {
   return td;
 }
 
+// ===== 経路を写真の撮影場所で分ける =====
+
+// 経路(segment)を、写真(photos: 写真の一覧の行。撮影日時のあるもの)の撮影場所で分け、segment.parts を作り直す。
+// 区切りは、経路の記録の間(最初〜最後の記録時刻)に撮った写真ごとに、撮影日時に最も近い時刻の記録地点
+// (撮影日時で決めるので、同じ道を往復・周回する経路でも、行き・帰りを取り違えない)。
+// 同じ地点になった写真は1つの区切りにまとめ、経路の最初・最後の地点になった写真では区切らない。
+// 区切りの地点は、前後の両方の部分に入れる(地図の線が途切れないように)。
+//   parts: [{ from, to, checked, startPhotos, endPhotos, summary }]
+//   from・to は記録地点の番号(両端を含む)、startPhotos・endPhotos は始め・終わりの区切りの写真(写真の一覧の行。
+//   経路の最初・最後なら [])、summary はその部分の記録地点・移動距離・記録の日時(gpx-reader.js の summarize)
+// チェックは、記録地点の間(地点 i〜i+1)ごとに覚えておき(segment.spanChecked。初めはすべて入れる)、
+// 部分のチェックは、その部分の間に1つでもチェックがあれば入れる(setPartChecked で、部分の間をまとめて入れる・外す)。
+// 区切りが減って部分がまとまっても、外していた間を覚えているので、区切りが戻れば(KMZ のチェックを入れ直すなど)元のチェックに戻る
+function splitRoute(segment, photos) {
+  const last = segment.points.length - 1;
+  const cuts = new Map(); // 区切りの地点の番号 → その地点で区切る写真
+  if (segment.startMs !== null) {
+    for (const row of photos) {
+      const ms = row.photo.timeMs;
+      if (ms < segment.startMs || ms > segment.endMs) continue;
+      const index = nearestPointIndex(segment.points, ms);
+      if (index <= 0 || index >= last) continue;
+      if (!cuts.has(index)) cuts.set(index, []);
+      cuts.get(index).push(row);
+    }
+  }
+  const bounds = [0, ...[...cuts.keys()].sort((a, b) => a - b), last];
+  // 記録地点が1つだけの経路も、間が1つあるものとして扱う
+  segment.spanChecked ??= new Array(Math.max(1, last)).fill(true);
+  segment.parts = bounds.slice(1).map((to, k) => {
+    const from = bounds[k];
+    const part = {
+      from,
+      to,
+      checked: false,
+      startPhotos: cuts.get(from) ?? [],
+      endPhotos: cuts.get(to) ?? [],
+      summary: summarize(segment.points.slice(from, to + 1))
+    };
+    const [start, end] = partSpans(part);
+    part.checked = segment.spanChecked.slice(start, end).some(Boolean);
+    return part;
+  });
+}
+
+// 部分の、記録地点の間の範囲 [start, end)(segment.spanChecked の番号。記録地点が1つの部分は、その地点の後ろの間)
+function partSpans(part) {
+  return [part.from, Math.max(part.from + 1, part.to)];
+}
+
+// 部分(経路の parts の1つ)のチェックを入れる・外す(その部分の、記録地点の間のチェックもまとめて変える: splitRoute)
+function setPartChecked(segment, part, checked) {
+  part.checked = checked;
+  segment.spanChecked.fill(checked, ...partSpans(part));
+}
+
+// 撮影日時 ms に最も近い時刻の記録地点の番号(記録時刻の無い地点は除く)
+function nearestPointIndex(points, ms) {
+  let best = -1;
+  let bestDiff = Infinity;
+  points.forEach((p, i) => {
+    if (p.timeMs === null) return;
+    const diff = Math.abs(p.timeMs - ms);
+    if (diff < bestDiff) {
+      best = i;
+      bestDiff = diff;
+    }
+  });
+  return best;
+}
+
+// 経路のチェックの状態: 'all'(すべての部分を保存する)・'some'(一部だけ)・'none'(保存しない)
+function routeCheckState(segment) {
+  const count = segment.parts.filter((p) => p.checked).length;
+  if (count === segment.parts.length) return 'all';
+  return count === 0 ? 'none' : 'some';
+}
+
+// 経路のすべての部分のチェックを入れる・外す
+function setRouteChecked(segment, checked) {
+  for (const part of segment.parts) setPartChecked(segment, part, checked);
+}
+
+// 経路の保存する部分(applyRouteSelection の state.saveTrack に入れるもの)。
+// すべて保存するなら経路そのもの。一部だけなら、続いている保存する部分ごとに1本の経路にしたもの
+// (partial が true。記録地点は元の <trkpt> を書き写す: merge-writer.js)。保存しないなら []
+function savedPieces(segment) {
+  const runs = [];
+  for (const part of segment.parts) {
+    if (!part.checked) continue;
+    const prev = runs.at(-1);
+    if (prev && prev.to === part.from) prev.to = part.to;
+    else runs.push({ from: part.from, to: part.to });
+  }
+  if (runs.length === 1 && runs[0].from === 0 && runs[0].to === segment.points.length - 1) return [segment];
+  return runs.map(({ from, to }) => {
+    const points = segment.points.slice(from, to + 1);
+    return {
+      ...summarize(points),
+      source: segment.source,
+      xmlNode: null,
+      xmlPointNodes: points.map((p) => p.xmlNode),
+      partial: true
+    };
+  });
+}
+
 // ===== 保存する写真・経路を選ぶ(KMZ・写真、GPX・経路のチェック) =====
 
 // ファイル名の行の、番号の左のチェック(KMZ・GPX)。
 // 外すと、そのファイルの写真・経路を一覧(写真の一覧・経路ごとの内訳)と地図に出さず、保存もしない。
 // 入れ直すと、そのファイルの写真・経路のチェックをすべて入れる。
 //   file: チェックの状態 checked を持つもの(KMZ は state.kmzFiles の1つ、GPX は readGpx の結果)
-//   items: そのファイルの写真・経路(checked を持つ)、label: 「KMZ 1」など、what: '写真' か '経路'
+//   checkAll: そのファイルの写真・経路のチェックをすべて入れる関数、label: 「KMZ 1」など、what: '写真' か '経路'
 //   onChange: チェックを変えたときに呼ぶ関数(onPhotoSelectionChange・onRouteSelectionChange)
-function fileCheck({ file, items, label, what, onChange }) {
+function fileCheck({ file, checkAll, label, what, onChange }) {
   const box = document.createElement('input');
   box.type = 'checkbox';
   box.className = 'file-check';
@@ -516,38 +717,54 @@ function fileCheck({ file, items, label, what, onChange }) {
   box.setAttribute('aria-label', `${label} の${what}を一覧に出して保存する`);
   box.addEventListener('change', () => {
     file.checked = box.checked;
-    if (file.checked) for (const item of items) item.checked = true;
+    if (file.checked) checkAll();
     box.closest('.file-line').classList.toggle('is-off', !file.checked);
     onChange();
   });
   return box;
 }
 
-// 写真のチェックを変えたら、写真の一覧・地図・保存される内容を合わせる
-// (地図の中心・縮尺は変えない。写真の一覧は作り直さずに、行ごとに合わせる: チェックのフォーカスを失わないように)
+// 写真・KMZ のチェックを変えたら、写真の一覧・経路ごとの内訳(経路を分ける写真と、その No.・名称)・地図・保存される内容を
+// 合わせる(地図の中心・縮尺は変えない。写真の一覧は作り直さずに、行ごとに合わせる: チェックのフォーカスを失わないように)
 function onPhotoSelectionChange() {
   applyPhotoSelection();
+  renderRouteTable();
   showMap({ fit: false });
   renderSavePreview();
 }
 
-// 経路のチェックを変えたら、経路ごとの内訳・地図・保存される内容を合わせる(onPhotoSelectionChange と同じく)
+// 経路・GPX のチェックを変えたら、経路ごとの内訳・地図・保存される内容を合わせる(onPhotoSelectionChange と同じく)
 function onRouteSelectionChange() {
   applyRouteSelection();
   showMap({ fit: false });
   renderSavePreview();
 }
 
-// チェックから、保存する経路(state.saveTrack)を決め直し、経路ごとの内訳の表示(行を出すか・行を薄くするか)を合わせる。
-// 保存する経路は、チェックを入れた GPX の、チェックを入れた経路。経路の番号(1-1 など)は付け直さない
-// (地図の表示の名前と同じ番号のままにする)
+// チェックから、保存する経路(state.saveTrack)を決め直し、経路ごとの内訳の表示(行を出すか・行を薄くするか・
+// 経路のチェックの表し方・「展開」のボタン)を合わせる。保存する経路は、チェックを入れた GPX の、チェックを入れた部分
+// (一部だけ保存する経路は、続いている部分ごとに1本の経路にする: savedPieces)。
+// 経路の番号(1-1・1-1-1 など)は付け直さない(地図の表示の名前と同じ番号のままにする)
 function applyRouteSelection() {
-  state.saveTrack = buildTrack(state.segments.filter((s) => s.source.checked && s.checked));
-  for (const { source, segment, tr, check } of state.routeRows) {
+  const segments = (state.track?.files ?? []).flatMap((f) => f.segments);
+  state.saveTrack = buildTrack(segments.filter((s) => s.source.checked).flatMap(savedPieces));
+  for (const { source, segment, part, tr, check, expand } of state.routeRows) {
     tr.hidden = !source.checked;
     if (!segment) continue;
-    check.checked = segment.checked;
-    tr.classList.toggle('is-unchecked', !segment.checked);
+    if (part) {
+      // 分けた経路の行は、経路を展開しているときだけ出す
+      if (!segment.expanded) tr.hidden = true;
+      check.checked = part.checked;
+      tr.classList.toggle('is-unchecked', !part.checked);
+      continue;
+    }
+    // 経路のチェック: すべての部分を保存するなら入れ、一部だけなら「−」(indeterminate)、保存しないなら外す
+    const checkState = routeCheckState(segment);
+    check.checked = checkState === 'all';
+    check.indeterminate = checkState === 'some';
+    tr.classList.toggle('is-unchecked', checkState === 'none');
+    const open = !expand.disabled && !!segment.expanded;
+    expand.textContent = open ? '▾ 閉じる' : '▸ 展開';
+    expand.setAttribute('aria-expanded', String(open));
   }
   // GPX のチェックをすべて外したら、経路ごとの内訳の代わりに案内を出す
   const anyShown = state.routeRows.some((row) => !row.tr.hidden);
@@ -617,9 +834,15 @@ function showMap({ fit = true } = {}) {
     return;
   }
 
-  // 経路は、経路ごとの内訳に出している経路(チェックを入れた GPX の経路)。番号・色は内訳と同じ(GPX の番号 i で決める)
+  // 経路は、経路ごとの内訳に出している経路(チェックを入れた GPX の経路)。番号・色は内訳と同じ(GPX の番号 i で決める)。
+  // 写真の撮影場所で分けた経路は、分けた部分(1-1-1 など)ごとに描く(部分ごとに、保存するかで色が変わるため)
   const files = (state.track?.files ?? []).map((f, i) => ({ ...f, i })).filter((f) => f.source.checked);
-  const unsavedRoutes = files.reduce((sum, f) => sum + f.segments.filter((s) => !s.checked).length, 0);
+  const pieces = files.flatMap(({ i, segments }) => segments.flatMap((segment, j) => {
+    const label = segmentNo(i, j);
+    if (segment.parts.length < 2) return [{ i, label, saved: segment.parts[0].checked, points: segment.points }];
+    return segment.parts.map((part, k) => ({ i, label: `${label}-${k + 1}`, saved: part.checked, points: part.summary.points }));
+  }));
+  const unsavedRoutes = pieces.filter((piece) => !piece.saved).length;
   const rows = state.photoRows.filter((row) => row.file.checked);
   const unsaved = rows.filter((row) => row.no === null).length;
   // マーカーに出す日時は、KMZ・GPX に記録された日時(日本時間。秒まで)
@@ -632,12 +855,12 @@ function showMap({ fit = true } = {}) {
       thumb: p.thumb ? { blob: p.thumb.blob, width: p.thumb.width, height: p.thumb.height } : null,
       blob: p.blob
     })),
-    tracks: files.flatMap(({ i, segments }) => segments.map((segment, j) => ({
-      label: segmentNo(i, j),
+    tracks: pieces.map(({ i, label, saved, points }) => ({
+      label,
       colorIndex: i,
-      saved: segment.checked,
-      points: segment.points.map((p) => ({ lat: p.lat, lng: p.lng, timeLabel: timeLabel(p.timeMs) }))
-    }))),
+      saved,
+      points: points.map((p) => ({ lat: p.lat, lng: p.lng, timeLabel: timeLabel(p.timeMs) }))
+    })),
     // 凡例: 写真の撮影場所(保存する写真・保存しない写真)と、GPX(1, 2 …)ごとの記録地点・保存しない経路の色
     // (GPX は、保存する経路が地図にあるものだけ)
     legend: [
@@ -648,7 +871,7 @@ function showMap({ fit = true } = {}) {
         ? [{ color: UNSAVED_COLOR, text: `保存しない写真の撮影場所(${unsaved} 枚)`, kind: 'photo' }]
         : []),
       ...files
-        .filter((f) => f.segments.some((s) => s.checked))
+        .filter(({ i }) => pieces.some((piece) => piece.i === i && piece.saved))
         .map(({ i }) => ({ color: trackColor(i), text: `GPX ${fileNo(i)} の移動経路・記録地点`, kind: 'track' })),
       ...(unsavedRoutes > 0
         ? [{ color: UNSAVED_COLOR, text: `保存しない移動経路(${unsavedRoutes} 本)`, kind: 'track' }]
@@ -965,7 +1188,9 @@ function renderSavePreview() {
     contents.push(treeItem(plan.kmz.fileName, note, 'file', [], noName));
   }
   if (plan.gpx) {
-    const note = sourceNote('GPX', '経路', plan.gpx, saveTrack.segments.length === track.segments.length);
+    // 経路の一部だけを保存する(写真の撮影場所で分けた経路のチェックを外した)ときは、すべてを保存しない
+    const all = !saveTrack.segments.some((s) => s.partial) && saveTrack.segments.length === track.segments.length;
+    const note = sourceNote('GPX', '経路', plan.gpx, all);
     contents.push(treeItem(plan.gpx.fileName, note, 'file', [], noName));
   }
   const zipName = `${plan.folderName}.zip`;

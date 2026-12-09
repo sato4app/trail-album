@@ -672,6 +672,35 @@ label.file-name {
   color: var(--muted);
 }
 
+/* 右端の「展開」のボタン(写真の撮影場所で分けた経路の行を出す・隠す: app.js の segmentRow)。列はボタンの幅だけにする */
+.seg-table .col-expand {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.seg-expand {
+  --mini-btn-height: 24px;
+  width: auto;
+  min-width: 6.5em; /* 「▸ 展開」と「▾ 閉じる」で幅を変えない */
+}
+
+/* 写真の撮影場所で分けた経路(1-1-1 など)の行: No. を字下げし、経路の行より少し小さく出す */
+.seg-table tr.part-row td {
+  font-size: 0.9rem;
+}
+
+.seg-table tr.part-row .seg-no {
+  padding-left: 14px;
+}
+
+/* 分けた経路の、区切りの写真(どの写真からどの写真までか) */
+.seg-table .part-photos {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
 /* 写真の一覧(KMZ): 1列目に No.・名称・撮影日時・緯度, 経度を1行ずつ、2列目に写真、3列目にボタン */
 .photo-table thead .col-info {
   white-space: normal; /* 見出しが長いので、狭い画面では折り返す */
