@@ -491,7 +491,7 @@ body.is-resizing {
   min-width: 0;
 }
 
-/* KMZ の番号の左のチェック(app.js の kmzCheck)。ファイル名を押しても切り替えられる */
+/* KMZ・GPX の番号の左のチェック(app.js の fileCheck)。ファイル名を押しても切り替えられる */
 label.file-name {
   cursor: pointer;
 }
@@ -509,7 +509,7 @@ label.file-name {
   cursor: not-allowed;
 }
 
-/* チェックを外した KMZ(写真を一覧に出さず、保存もしない)は薄く表示する */
+/* チェックを外した KMZ・GPX(写真・経路を一覧に出さず、保存もしない)は薄く表示する */
 .file-line.is-off .file-name,
 .file-line.is-off .file-stat {
   color: var(--muted);
@@ -581,12 +581,9 @@ label.file-name {
   white-space: nowrap;
 }
 
-.data-table tbody tr:last-child td {
-  border-bottom: none;
-}
-
-/* 写真の一覧は KMZ のチェックを外すと行を隠すので、後ろの行がすべて隠れている行も最後の行として扱う */
-.photo-table tbody tr:not(:has(~ tr:not([hidden]))) td {
+/* 最後の行は下の線を引かない(表の枠と重なるため)。KMZ・GPX のチェックを外すと行を隠すので、
+   後ろの行がすべて隠れている行も最後の行として扱う */
+.data-table tbody tr:not(:has(~ tr:not([hidden]))) > * {
   border-bottom: none;
 }
 
@@ -619,13 +616,40 @@ label.file-name {
   overflow-wrap: anywhere;
 }
 
-/* No. は「12-123」(GPX 2桁・経路 3桁)まで1行に収める */
+/* No. は「12-123」(GPX 2桁・経路 3桁)まで1行に収める。左に経路のチェック(16px と間 6px) */
 .seg-table .col-no {
-  width: calc(6ch + 16px);
+  width: calc(6ch + 16px + 22px);
   white-space: nowrap;
   text-align: right;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+
+/* 経路のチェックと No.(チェックは左にそろえ、No. は右にそろえる。No. の文字を押しても切り替えられる: app.js の segmentRow) */
+.seg-table .seg-no {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.seg-check {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.seg-check:disabled,
+.seg-table .seg-no:has(.seg-check:disabled) {
+  cursor: not-allowed;
+}
+
+/* チェックを外した(保存しない)経路の行は、文字を薄くする */
+.seg-table tr.is-unchecked td {
+  color: var(--muted);
 }
 
 .seg-table .col-time {

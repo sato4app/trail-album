@@ -78,7 +78,7 @@
           <p class="preview-empty" id="kmzEmpty">KMZ ファイルは読み込んでいません。</p>
           <div id="kmzPreview" hidden>
             <!-- 概要: ファイル名(チェックと 1, 2 … の番号付き)と、ファイルごとの写真の枚数(app.js の fileLine)。
-                 チェックを外した KMZ の写真は、下の写真の一覧に出さず、保存もしない(app.js の kmzCheck)。
+                 チェックを外した KMZ の写真は、下の写真の一覧に出さず、保存もしない(app.js の fileCheck)。
                  合計は KMZ が2つ以上のときだけ出す(1つならファイルの行と同じ数になるため) -->
             <dl class="summary">
               <div class="summary-files"><dt>KMZ ファイル</dt><dd class="file-list" id="sumFile"></dd></div>
@@ -90,7 +90,7 @@
               No. は保存する写真の通し番号で、保存する写真のファイル名と Excel の No. と同じ番号です。
               写真を押すと、地図でその写真の場所を表示します。
             </p>
-            <!-- KMZ のチェックをすべて外したときに、写真の一覧の代わりに出す(app.js の applySelection) -->
+            <!-- KMZ のチェックをすべて外したときに、写真の一覧の代わりに出す(app.js の applyPhotoSelection) -->
             <p class="preview-empty" id="photoNone" hidden>一覧に出す KMZ がありません。上の KMZ ファイルにチェックを入れると、その写真を表示します。</p>
             <div class="table-wrap" id="photoTableWrap">
               <table class="data-table photo-table">
@@ -125,17 +125,23 @@
           </div>
           <p class="preview-empty" id="gpxEmpty">GPX ファイルは読み込んでいません。</p>
           <div id="gpxPreview" hidden>
-            <!-- 概要: ファイル名(1, 2 … の番号付き)と、ファイルごとの記録地点数(経路数)・移動距離(app.js の fileLine)。
+            <!-- 概要: ファイル名(チェックと 1, 2 … の番号付き)と、ファイルごとの記録地点数(経路数)・移動距離(app.js の fileLine)。
+                 チェックを外した GPX の経路は、下の経路ごとの内訳に出さず、保存もしない(app.js の fileCheck)。
                  合計は GPX が2つ以上のときだけ出す(1つならファイルの行と同じ数になるため) -->
             <dl class="summary">
               <div class="summary-files"><dt>GPX ファイル</dt><dd class="file-list file-list-gpx" id="gpxFile"></dd></div>
               <div id="gpxPointsItem"><dt>記録地点数(合計)</dt><dd id="gpxPoints"></dd></div>
               <div id="gpxDistanceItem"><dt>移動距離(合計)</dt><dd id="gpxDistance"></dd></div>
             </dl>
-            <p class="hint">GPX は、「保存する」で一緒に保存できます(2つ以上なら1つのファイルにまとめます)。</p>
-            <!-- 経路ごとの内訳(GPX ごとに、ファイル名の行の下へ 1-1, 1-2 … と並べる) -->
+            <p class="hint">
+              GPX は、「保存する」で一緒に保存できます。保存するのは、経路ごとの内訳でチェックを入れた経路だけです
+              (GPX ファイルのチェックを外すと、その GPX の経路を内訳に出さず、保存もしません)。
+            </p>
+            <!-- 経路ごとの内訳(GPX ごとに、ファイル名の行の下へ 1-1, 1-2 … と並べる。No. の左に経路のチェック) -->
             <h4 class="sub-title">経路ごとの内訳</h4>
-            <div class="table-wrap seg-wrap">
+            <!-- GPX のチェックをすべて外したときに、表の代わりに出す(app.js の applyRouteSelection) -->
+            <p class="preview-empty" id="segNone" hidden>内訳に出す GPX がありません。上の GPX ファイルにチェックを入れると、その経路を表示します。</p>
+            <div class="table-wrap seg-wrap" id="segTableWrap">
               <table class="data-table seg-table">
                 <thead>
                   <tr>
@@ -169,7 +175,7 @@
       <p class="hint">
         写真の一覧の Excel ファイルと、元の画質の写真を入れた「photos」フォルダを、1つのフォルダにまとめて保存します。
         読み込んだ KMZ・GPX も、それぞれ1つのファイルにして一緒に保存できます(GPX だけでも保存できます)。保存するものは「KMZ」「GPX」のチェックで選べます。
-        写真は、「内容を確かめる」の写真の一覧でチェックを入れたものだけを保存します。
+        写真・経路は、「内容を確かめる」でチェックを入れたものだけを保存します。
         何がどんな名前で保存されるかは、下の「保存される内容」で確かめられます。
       </p>
       <!-- 保存方法の使い分け(フォルダに保存できないブラウザでは、その項目を隠す: app.js) -->
@@ -205,7 +211,7 @@
           </div>
         </div>
         <!-- 保存するもの: KMZ は KMZ から作るもの全部(Excel・写真・KMZ)、GPX は GPX を切り替える。
-             KMZ から作るものに入れる写真は、写真の一覧でチェックを入れた写真だけ -->
+             KMZ から作るものに入れる写真・GPX に入れる経路は、写真の一覧・経路ごとの内訳でチェックを入れたものだけ -->
         <div class="save-field" role="group" aria-labelledby="includeLabel">
           <span class="save-label" id="includeLabel">保存するもの</span>
           <div class="save-field-body save-checks">
@@ -219,7 +225,7 @@
               <span>GPX <span class="check-count" id="includeGpxCount"></span>
                 <span class="check-desc">GPX ファイル</span></span>
             </label>
-            <span class="field-help">KMZ・GPX は、2つ以上読み込んでいれば、それぞれ1つのファイルにまとめて保存します(1つなら元のファイルのまま)。</span>
+            <span class="field-help">KMZ・GPX は、2つ以上読み込んでいるときや、一部の写真・経路だけを保存するときは、それぞれ1つのファイルにまとめて保存します(そうでなければ元のファイルのまま)。</span>
           </div>
         </div>
         <!-- 「フォルダに保存」の保存先(フォルダに保存できないブラウザでは隠す: app.js) -->

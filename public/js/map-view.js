@@ -22,7 +22,7 @@ import {
   FIT_MAX_ZOOM,
   FIT_PADDING,
   PHOTO_COLOR,
-  UNSAVED_PHOTO_COLOR,
+  UNSAVED_COLOR,
   TRACK_COLORS,
   PHOTO_MARKER_RADIUS,
   TRACK_POINT_RADIUS,
@@ -52,13 +52,14 @@ const POPUP_PAN_PADDING_TOP_LEFT = [54, 44];
 export const canShowMap = () => !!globalThis.L;
 
 // 地図のマーカーを置き直し、すべてのマーカーが収まるように地図を合わせる(fitToArea)。
-// fit が false なら、地図の中心・縮尺は今のままにする(KMZ・GPX をクリアしたとき)。
+// fit が false なら、地図の中心・縮尺は今のままにする(KMZ・GPX をクリアしたとき・チェックを変えたとき)。
 // container は表示されていること(隠れていると地図の大きさを測れない)。
 //   photos:  [{ id, lat, lng, no, name, timeLabel, thumb }](写真の撮影場所。id は写真の見分け(写真を選ぶときに使う)、
-//            no は保存の通し番号(保存しない写真は null。円を UNSAVED_PHOTO_COLOR にする)、timeLabel は撮影日時、
+//            no は保存の通し番号(保存しない写真は null。円を UNSAVED_COLOR にする)、timeLabel は撮影日時、
 //            thumb は縮小版 { blob, width, height }。縮小版を作れなかった(表示できない形式の)写真は null)
-//   tracks:  [{ label, colorIndex, points: [{ lat, lng, timeLabel }] }](経路ごとの記録地点。label は 2-1 などの経路の番号、
-//            timeLabel は記録日時)。日時が無ければ timeLabel は ''
+//   tracks:  [{ label, colorIndex, saved, points: [{ lat, lng, timeLabel }] }](経路ごとの記録地点。label は 2-1 などの
+//            経路の番号、saved は保存する経路か(保存しない経路は UNSAVED_COLOR で描く)、timeLabel は記録日時)。
+//            日時が無ければ timeLabel は ''
 // selectPhoto は、写真のマーカーを押したときに呼ぶ関数、openPhoto は、そのとき出した縮小版を押したときに呼ぶ関数
 // (どちらも photos の1つを渡す)。
 // windowLink を渡すと、地図の右上に「別ウインドウで開く」のリンクを出す(地図を初めて作るときだけ見る)。
@@ -103,18 +104,23 @@ export function updateMap(container, { photos, tracks },
 
   // 経路の線と記録地点(写真の下に描く。先に加えたものほど下になる)。
   // 線は経路(1-1, 1-2 …)ごとに引き、別の経路どうしはつながない。
-  // マウスを乗せたときの表示は、線は「移動経路 2-1」、記録地点は「移動経路 2-1 の38点目」と記録日時の2行
-  for (const track of tracks) {
-    const color = trackColor(track.colorIndex);
-    L.polyline(track.points.map((p) => [p.lat, p.lng]), { color, weight: TRACK_LINE_WEIGHT, opacity: TRACK_LINE_OPACITY })
-      .bindTooltip(`移動経路 ${track.label}`, { sticky: true })
+  // マウスを乗せたときの表示は、線は「移動経路 2-1」、記録地点は「移動経路 2-1 の38点目」と記録日時の2行。
+  // 保存しない経路は UNSAVED_COLOR で、保存する経路より下に描く(重なっていても、保存する経路が見えるように)。
+  // 表示の名前には「(保存しない)」を付ける
+  const ordered = [...tracks.filter((t) => !t.saved), ...tracks.filter((t) => t.saved)];
+  const colorOf = (track) => (track.saved ? trackColor(track.colorIndex) : UNSAVED_COLOR);
+  const nameOf = (track) => `移動経路 ${track.label}${track.saved ? '' : '(保存しない)'}`;
+  for (const track of ordered) {
+    L.polyline(track.points.map((p) => [p.lat, p.lng]),
+      { color: colorOf(track), weight: TRACK_LINE_WEIGHT, opacity: TRACK_LINE_OPACITY })
+      .bindTooltip(nameOf(track), { sticky: true })
       .addTo(markers);
   }
-  for (const track of tracks) {
-    const color = trackColor(track.colorIndex);
+  for (const track of ordered) {
+    const color = colorOf(track);
     track.points.forEach((p, i) => {
       L.circleMarker([p.lat, p.lng], { radius: TRACK_POINT_RADIUS, weight: 1, color, fillColor: color, fillOpacity: 0.85 })
-        .bindTooltip(() => tooltipLines([`移動経路 ${track.label} の${i + 1}点目`, p.timeLabel]))
+        .bindTooltip(() => tooltipLines([`${nameOf(track)} の${i + 1}点目`, p.timeLabel]))
         .addTo(markers);
     });
   }
@@ -124,7 +130,7 @@ export function updateMap(container, { photos, tracks },
   for (const photo of photos) {
     const marker = L.circleMarker([photo.lat, photo.lng], {
       radius: PHOTO_MARKER_RADIUS, weight: 2, color: '#fff',
-      fillColor: photo.no === null ? UNSAVED_PHOTO_COLOR : PHOTO_COLOR, fillOpacity: 1
+      fillColor: photo.no === null ? UNSAVED_COLOR : PHOTO_COLOR, fillOpacity: 1
     })
       .bindTooltip(() => tooltipLines([photoTitle(photo), photo.name, photo.timeLabel],
         photo.thumb ? '押すと写真を表示' : ''))

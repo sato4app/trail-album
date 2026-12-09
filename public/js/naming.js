@@ -134,7 +134,7 @@ export function baseNameOf(fileName) {
 
 // 写真の番号(保存の通し番号)・名称・保存するファイル名を付ける(画面の写真の一覧と保存で共通)。
 // album は merge.js の buildAlbum の結果で、保存する写真(写真の一覧でチェックを入れた写真)だけをまとめたもの
-// (photos は保存の順。app.js の applySelection)
+// (photos は保存の順。app.js の applyPhotoSelection)
 export function planPhotos(album) {
   return album.photos.map((photo, i) => {
     const no = i + 1;
@@ -180,16 +180,18 @@ export function saveNameCandidates(album, track, nowMs) {
 }
 
 // 保存の計画: 出力フォルダ(名前 name)の中に置くものの名前を決める。
-//   { folderName, xlsxFileName, photos, kmz: { fileName, count, original } | null, gpx: { fileName, count } | null }
-// - album は保存する写真だけをまとめたもの(planPhotos と同じ。保存する写真が無ければ null)、track は buildTrack の結果
+//   { folderName, xlsxFileName, photos, kmz: { fileName, count, original } | null, gpx: { fileName, count, original } | null }
+// - album は保存する写真だけをまとめたもの(planPhotos と同じ。保存する写真が無ければ null)
+// - track は保存する経路(経路ごとの内訳でチェックを入れた経路)だけをまとめたもの(merge.js の buildTrack の結果。
+//   保存する経路が無ければ null)
 // - includeKmz が true なら、KMZ から作るもの全部(Excel(<名前>.xlsx)・写真(photos フォルダ)・KMZ(<名前>.kmz))を
 //   保存する。false か保存する写真が無ければ、どれも無し(xlsxFileName・kmz は null、photos は [])
-// - includeGpx が true なら、GPX(<名前>.gpx)を保存する
-// - count は、KMZ は保存する写真が入っている KMZ の数、GPX は読み込んだ GPX の数(画面のファイルの一覧に出ているもの)。
-//   GPX は、1つなら元のファイルのまま、2つ以上なら1つにまとめて保存する(merge-writer.js)
-// - KMZ は、保存する写真が1つの KMZ のもので、その KMZ の写真をすべて保存するときだけ、元のファイルのまま保存する
-//   (original が true。album.files の whole は、元の KMZ の写真をすべて持つか: app.js の applySelection)。
-//   そうでなければ、保存する写真だけで1つの KMZ を作る(merge-writer.js)
+// - includeGpx が true なら、GPX(<名前>.gpx)を保存する。false か保存する経路が無ければ、gpx は null
+// - count は、保存する写真・経路が入っている KMZ・GPX の数
+// - original が true なら、元のファイルのまま保存する。そうでなければ、保存する写真・経路だけで1つのファイルを作る
+//   (merge-writer.js)。元のファイルのまま保存するのは、保存する写真・経路が1つのファイルのもので、
+//   そのファイルの写真・経路をすべて保存するときだけ。KMZ は album.files の whole(元の KMZ の写真をすべて持つか:
+//   app.js の applyPhotoSelection)で、GPX は経路の数を元の GPX(source)の経路の数と比べて確かめる
 export function buildSavePlan({ album, track, name, includeKmz, includeGpx }) {
   const useKmz = !!album && includeKmz;
   const useGpx = !!track && includeGpx;
@@ -200,6 +202,12 @@ export function buildSavePlan({ album, track, name, includeKmz, includeGpx }) {
     kmz: useKmz
       ? { fileName: `${name}.kmz`, count: album.files.length, original: album.files.length === 1 && album.files[0].whole }
       : null,
-    gpx: useGpx ? { fileName: `${name}.gpx`, count: track.files.length } : null
+    gpx: useGpx
+      ? {
+        fileName: `${name}.gpx`,
+        count: track.files.length,
+        original: track.files.length === 1 && track.files[0].segments.length === track.files[0].source.segments.length
+      }
+      : null
   };
 }
