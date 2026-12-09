@@ -22,7 +22,7 @@ import {
   FIT_MAX_ZOOM,
   FIT_PADDING,
   PHOTO_COLOR,
-  UNSAVED_PHOTO_OPACITY,
+  UNSAVED_PHOTO_COLOR,
   TRACK_COLORS,
   PHOTO_MARKER_RADIUS,
   TRACK_POINT_RADIUS,
@@ -55,7 +55,7 @@ export const canShowMap = () => !!globalThis.L;
 // fit が false なら、地図の中心・縮尺は今のままにする(KMZ・GPX をクリアしたとき)。
 // container は表示されていること(隠れていると地図の大きさを測れない)。
 //   photos:  [{ id, lat, lng, no, name, timeLabel, thumb }](写真の撮影場所。id は写真の見分け(写真を選ぶときに使う)、
-//            no は保存の通し番号(保存しない写真は null。円を薄くする)、timeLabel は撮影日時、
+//            no は保存の通し番号(保存しない写真は null。円を UNSAVED_PHOTO_COLOR にする)、timeLabel は撮影日時、
 //            thumb は縮小版 { blob, width, height }。縮小版を作れなかった(表示できない形式の)写真は null)
 //   tracks:  [{ label, colorIndex, points: [{ lat, lng, timeLabel }] }](経路ごとの記録地点。label は 2-1 などの経路の番号、
 //            timeLabel は記録日時)。日時が無ければ timeLabel は ''
@@ -120,11 +120,11 @@ export function updateMap(container, { photos, tracks },
   }
   // 写真の撮影場所。マウスを乗せたときの表示は「写真No.13」・名称・撮影日時の3行と、押すと写真を出すことの案内。
   // 押すと、写真の縮小版を出し(photoPopup)、押したことを知らせる(selectPhoto)。
-  // 縮小版を出している間は、同じ写真のマウスを乗せたときの表示は出さない。保存しない写真は、円を薄くする
+  // 縮小版を出している間は、同じ写真のマウスを乗せたときの表示は出さない。保存しない写真は、円を別の色にする
   for (const photo of photos) {
     const marker = L.circleMarker([photo.lat, photo.lng], {
-      radius: PHOTO_MARKER_RADIUS, weight: 2, color: '#fff', fillColor: PHOTO_COLOR,
-      fillOpacity: photo.no === null ? UNSAVED_PHOTO_OPACITY : 1
+      radius: PHOTO_MARKER_RADIUS, weight: 2, color: '#fff',
+      fillColor: photo.no === null ? UNSAVED_PHOTO_COLOR : PHOTO_COLOR, fillOpacity: 1
     })
       .bindTooltip(() => tooltipLines([photoTitle(photo), photo.name, photo.timeLabel],
         photo.thumb ? '押すと写真を表示' : ''))

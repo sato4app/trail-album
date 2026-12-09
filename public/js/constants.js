@@ -37,8 +37,9 @@ export const FIT_PADDING = 24;
 export const PHOTO_COLOR = '#e8590c';
 export const TRACK_COLORS = ['#1c7ed6', '#7048e8', '#0c8599', '#d6336c', '#5c940d', '#495057'];
 
-// 保存しない写真(写真の一覧でチェックを外した写真)の撮影場所の円の不透明度(0〜1。保存する写真は 1)
-export const UNSAVED_PHOTO_OPACITY = 0.35;
+// 保存しない写真(写真の一覧でチェックを外した写真)の撮影場所の円の色(保存する写真の PHOTO_COLOR と見分けられ、
+// 経路の色 TRACK_COLORS とも重ならない色にする)
+export const UNSAVED_PHOTO_COLOR = '#868e96';
 
 // マーカーと線の大きさ(px)
 export const PHOTO_MARKER_RADIUS = 7; // 写真の撮影場所の円の半径

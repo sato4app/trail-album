@@ -34,7 +34,7 @@ import {
 } from './naming.js';
 import { buildWorkbookBlob } from './excel-writer.js';
 import { buildMergedKmz, buildMergedGpx } from './merge-writer.js';
-import { PHOTO_COLOR, PHOTOS_DIR, MAX_NAME_LENGTH, THUMB_LONG_SIDE } from './constants.js';
+import { PHOTO_COLOR, UNSAVED_PHOTO_COLOR, PHOTOS_DIR, MAX_NAME_LENGTH, THUMB_LONG_SIDE } from './constants.js';
 import {
   canSaveToFolder,
   loadSaveDir,
@@ -534,7 +534,7 @@ function applySelection() {
 
 // ===== 地図 =====
 // 写真の撮影場所と、移動経路の記録地点をすべてマーカーで出す(KMZ・GPX のどちらかがあるときだけ)。
-// 写真は、写真の一覧に出している写真(チェックを入れた KMZ の写真)。保存しない写真は、円を薄くする。
+// 写真は、写真の一覧に出している写真(チェックを入れた KMZ の写真)。保存しない写真は、円を別の色にする。
 // fit が false なら、地図の中心・縮尺は今のままにする(KMZ・GPX をクリアしたとき・チェックを変えたとき)。
 // 「内容を確かめる」が表示されてから呼ぶこと(隠れていると地図の大きさを測れない)。
 // 地図を別ウインドウで開いていれば、そちらにも同じ内容を出す(map-window.js)
@@ -572,14 +572,13 @@ function showMap({ fit = true } = {}) {
       colorIndex: i,
       points: segment.points.map((p) => ({ lat: p.lat, lng: p.lng, timeLabel: timeLabel(p.timeMs) }))
     }))),
-    // 凡例: 写真の撮影場所と、GPX(1, 2 …)ごとの記録地点の色
+    // 凡例: 写真の撮影場所(保存する写真・保存しない写真)と、GPX(1, 2 …)ごとの記録地点の色
     legend: [
-      ...(rows.length > 0
-        ? [{
-          color: PHOTO_COLOR,
-          text: `写真の撮影場所(${rows.length} 枚${unsaved > 0 ? `。保存しない ${unsaved} 枚は薄い色` : ''})`,
-          kind: 'photo'
-        }]
+      ...(rows.length > unsaved
+        ? [{ color: PHOTO_COLOR, text: `写真の撮影場所(${rows.length - unsaved} 枚)`, kind: 'photo' }]
+        : []),
+      ...(unsaved > 0
+        ? [{ color: UNSAVED_PHOTO_COLOR, text: `保存しない写真の撮影場所(${unsaved} 枚)`, kind: 'photo' }]
         : []),
       ...files.map((f, i) => ({ color: trackColor(i), text: `GPX ${fileNo(i)} の移動経路・記録地点`, kind: 'track' }))
     ]
