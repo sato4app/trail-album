@@ -573,8 +573,8 @@ function renderPartPanel() {
   state.partRows = parts.map((part, k) => ({ part, ...partRow(row.segment, part, `${row.label}-${k + 1}`, k) }));
   $('partRows').replaceChildren(...state.partRows.map((r) => r.tr));
   if (parts.length > 0) {
-    $('partPanelTitle').textContent = `経路 ${row.label} を写真で分割`;
-    $('partPanelInfo').textContent = `${row.source.fileName} の経路 ${row.label} を、写真の撮影場所で ${parts.length} 本に分けています。`;
+    // 「経路 1-1 を写真で 3枚に分割」(枚数は、分けた経路の数)
+    $('partPanelTitle').textContent = `経路 ${row.label} を写真で ${parts.length}枚に分割`;
   }
 }
 
@@ -805,7 +805,7 @@ function applyRouteSelection() {
     // 枠に出している経路は、行に色を付け、ボタンを「閉じる」にする
     const open = panelShown && segment === expanded;
     tr.classList.toggle('is-expanded', open);
-    expand.textContent = open ? '閉じる' : '展開 ▸';
+    expand.textContent = open ? '閉じる' : '展開 ⇒';
     expand.setAttribute('aria-expanded', String(open));
   }
   for (const { part, tr, check } of state.partRows) {
