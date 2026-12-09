@@ -18,7 +18,7 @@ export const MAP_WINDOW_NAME = 'trail-album-map';
 // やりとりするメッセージの種類
 const READY = 'trail-album:map-ready';   // 別ウインドウ → 元の画面: 準備ができた
 const VIEW = 'trail-album:map-view';     // 元の画面 → 別ウインドウ: 地図の内容
-const SELECT = 'trail-album:map-select'; // 両方の向き: 写真を選んだ(no は写真の通し番号)
+const SELECT = 'trail-album:map-select'; // 両方の向き: 写真を選んだ(id は写真の見分け: map-view.js の updateMap の photos の id)
 
 const isOurs = (e, type) => e.origin === location.origin && e.data?.type === type;
 
@@ -29,14 +29,14 @@ let lastView = null;  // 最後に送った内容(地点が無ければ null)
 
 // 別ウインドウからの知らせを受け取れるようにする(元の画面を開いたときに1回呼ぶ)。
 // 「準備ができた」(別ウインドウを開いた・別ウインドウを再読み込みした)なら、今の内容を送る(地図は地点に合わせ直す)。
-// 「写真を選んだ」なら、onSelect(no) を呼ぶ
+// 「写真を選んだ」なら、onSelect(id) を呼ぶ
 export function connectMapWindow({ onSelect }) {
   window.addEventListener('message', (e) => {
     if (isOurs(e, READY) && e.source) {
       mapWindow = e.source;
       post({ type: VIEW, view: lastView, fit: true });
     } else if (isOurs(e, SELECT) && e.source && e.source === mapWindow) {
-      onSelect(e.data.no);
+      onSelect(e.data.id);
     }
   });
 }
@@ -65,9 +65,9 @@ export function sendToMapWindow(view, { fit = true } = {}) {
   post({ type: VIEW, view, fit });
 }
 
-// 元の画面で選んだ写真(通し番号 no)の縮小版の吹き出しを、別ウインドウ(開いていれば)の地図にも出す
-export function selectInMapWindow(no) {
-  post({ type: SELECT, no });
+// 元の画面で選んだ写真(id)の縮小版の吹き出しを、別ウインドウ(開いていれば)の地図にも出す
+export function selectInMapWindow(id) {
+  post({ type: SELECT, id });
 }
 
 function post(message) {
@@ -78,7 +78,7 @@ function post(message) {
 // ===== 別ウインドウの側 =====
 
 // 元の画面へ「準備ができた」と知らせ、地図の内容が送られてくるたびに onView(view, { fit }) を呼ぶ
-// (view・fit は sendToMapWindow と同じ)。元の画面で写真を選んだら、onSelect(no) を呼ぶ。
+// (view・fit は sendToMapWindow と同じ)。元の画面で写真を選んだら、onSelect(id) を呼ぶ。
 // 元の画面から開かれていない(このページを直接開いた・新しいタブで開いた)ときは false を返す
 export function receiveMapView({ onView, onSelect }) {
   const opener = window.opener;
@@ -86,13 +86,13 @@ export function receiveMapView({ onView, onSelect }) {
   window.addEventListener('message', (e) => {
     if (e.source !== window.opener) return;
     if (isOurs(e, VIEW)) onView(e.data.view, { fit: e.data.fit });
-    else if (isOurs(e, SELECT)) onSelect(e.data.no);
+    else if (isOurs(e, SELECT)) onSelect(e.data.id);
   });
   opener.postMessage({ type: READY }, location.origin);
   return true;
 }
 
-// 別ウインドウの地図で選んだ写真(通し番号 no)を、元の画面に知らせる
-export function notifySelectToOpener(no) {
-  window.opener?.postMessage({ type: SELECT, no }, location.origin);
+// 別ウインドウの地図で選んだ写真(id)を、元の画面に知らせる
+export function notifySelectToOpener(id) {
+  window.opener?.postMessage({ type: SELECT, id }, location.origin);
 }

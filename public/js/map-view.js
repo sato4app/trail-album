@@ -22,6 +22,7 @@ import {
   FIT_MAX_ZOOM,
   FIT_PADDING,
   PHOTO_COLOR,
+  UNSAVED_PHOTO_OPACITY,
   TRACK_COLORS,
   PHOTO_MARKER_RADIUS,
   TRACK_POINT_RADIUS,
@@ -40,7 +41,7 @@ let autoFit = false; // 利用者が地図を動かしていなければ true(�
 let fitting = false; // fitToArea で地図を動かしている間だけ true
 let onOpenPhoto = null;         // 写真の縮小版を押したときに呼ぶ関数(updateMap の openPhoto)
 let onSelectPhoto = null;       // 写真のマーカーを押したときに呼ぶ関数(updateMap の selectPhoto)
-const photoMarkers = new Map(); // 写真の通し番号(no)ごとのマーカー(openPhotoPopup で使う)
+const photoMarkers = new Map(); // 写真(id)ごとのマーカー(openPhotoPopup で使う)
 const thumbUrls = new Map();    // 写真ごとの縮小版の object URL(マーカーを置き直すときに捨てる)
 
 // 写真の縮小版の吹き出しを出すとき、吹き出しが地図の左と上の縁からこれだけ離れるまで地図を動かす([左, 上] px)。
@@ -53,7 +54,8 @@ export const canShowMap = () => !!globalThis.L;
 // 地図のマーカーを置き直し、すべてのマーカーが収まるように地図を合わせる(fitToArea)。
 // fit が false なら、地図の中心・縮尺は今のままにする(KMZ・GPX をクリアしたとき)。
 // container は表示されていること(隠れていると地図の大きさを測れない)。
-//   photos:  [{ lat, lng, no, name, timeLabel, thumb }](写真の撮影場所。no は写真の通し番号、timeLabel は撮影日時、
+//   photos:  [{ id, lat, lng, no, name, timeLabel, thumb }](写真の撮影場所。id は写真の見分け(写真を選ぶときに使う)、
+//            no は保存の通し番号(保存しない写真は null。円を薄くする)、timeLabel は撮影日時、
 //            thumb は縮小版 { blob, width, height }。縮小版を作れなかった(表示できない形式の)写真は null)
 //   tracks:  [{ label, colorIndex, points: [{ lat, lng, timeLabel }] }](経路ごとの記録地点。label は 2-1 などの経路の番号、
 //            timeLabel は記録日時)。日時が無ければ timeLabel は ''
@@ -118,12 +120,13 @@ export function updateMap(container, { photos, tracks },
   }
   // 写真の撮影場所。マウスを乗せたときの表示は「写真No.13」・名称・撮影日時の3行と、押すと写真を出すことの案内。
   // 押すと、写真の縮小版を出し(photoPopup)、押したことを知らせる(selectPhoto)。
-  // 縮小版を出している間は、同じ写真のマウスを乗せたときの表示は出さない
+  // 縮小版を出している間は、同じ写真のマウスを乗せたときの表示は出さない。保存しない写真は、円を薄くする
   for (const photo of photos) {
     const marker = L.circleMarker([photo.lat, photo.lng], {
-      radius: PHOTO_MARKER_RADIUS, weight: 2, color: '#fff', fillColor: PHOTO_COLOR, fillOpacity: 1
+      radius: PHOTO_MARKER_RADIUS, weight: 2, color: '#fff', fillColor: PHOTO_COLOR,
+      fillOpacity: photo.no === null ? UNSAVED_PHOTO_OPACITY : 1
     })
-      .bindTooltip(() => tooltipLines([`写真No.${photo.no}`, photo.name, photo.timeLabel],
+      .bindTooltip(() => tooltipLines([photoTitle(photo), photo.name, photo.timeLabel],
         photo.thumb ? '押すと写真を表示' : ''))
       .bindPopup(() => photoPopup(photo), {
         maxWidth: PHOTO_POPUP_THUMB_SIZE,
@@ -137,7 +140,7 @@ export function updateMap(container, { photos, tracks },
     });
     // 押したときだけ知らせる(openPhotoPopup で開いたときは知らせない。知らせた先から開き直されて、繰り返さないように)
     marker.on('click', () => onSelectPhoto?.(photo));
-    photoMarkers.set(photo.no, marker);
+    photoMarkers.set(photo.id, marker);
   }
 
   if (!fit) {
@@ -155,12 +158,17 @@ export function updateMap(container, { photos, tracks },
   fitToArea();
 }
 
-// 写真の通し番号 no の、写真の縮小版の吹き出しを出す(写真の一覧で写真を選んだとき・別ウインドウで選んだとき)。
+// 写真(updateMap の photos の id)の、写真の縮小版の吹き出しを出す(写真の一覧で写真を選んだとき・別ウインドウで選んだとき)。
 // 写真が地図の見えている範囲の外なら、吹き出しが見えるところまで地図を動かす(Leaflet の autoPan)。
-// もう出していれば、そのままにする
-export function openPhotoPopup(no) {
-  const marker = photoMarkers.get(no);
+// もう出していれば、そのままにする。地図に出していない写真なら、何もしない
+export function openPhotoPopup(id) {
+  const marker = photoMarkers.get(id);
   if (marker && !marker.isPopupOpen()) marker.openPopup();
+}
+
+// 写真の見出し(「写真No.13」。保存しない写真は「写真(保存しない)」)
+function photoTitle(photo) {
+  return photo.no === null ? '写真(保存しない)' : `写真No.${photo.no}`;
 }
 
 // 凡例を el に出す。legend は [{ color, text, kind }](kind は 'photo'(写真の撮影場所)か 'track'(移動経路))。
@@ -258,7 +266,7 @@ function photoPopup(photo) {
     missing.textContent = 'この形式は表示できません';
     div.append(missing);
   }
-  const info = tooltipLines([`写真No.${photo.no}`, photo.name, photo.timeLabel]);
+  const info = tooltipLines([photoTitle(photo), photo.name, photo.timeLabel]);
   info.className = 'map-photo-info';
   div.append(info);
   return div;

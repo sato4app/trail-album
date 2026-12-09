@@ -13,9 +13,10 @@ export async function copyImage(thumbBlob) {
   await navigator.clipboard.write([new ClipboardItem({ 'image/png': convertToPng(thumbBlob) })]);
 }
 
-// 元の写真を、保存するときと同じファイル名でダウンロードする(KMZ の中の写真をそのまま。再圧縮しない)
-export function saveImage(photo) {
-  downloadBlob(photo.blob, photo.fileName);
+// 元の写真(blob)を、ファイル名 fileName でダウンロードする(KMZ の中の写真をそのまま。再圧縮しない)。
+// ファイル名は、保存するときと同じもの(保存しない写真は、番号の無いもの: naming.js の buildPhotoFileName)
+export function saveImage(blob, fileName) {
+  downloadBlob(blob, fileName);
 }
 
 // ボタンの文字を少しの間だけ結果に変えて知らせる(「コピーしました」など)

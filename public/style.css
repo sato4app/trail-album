@@ -430,7 +430,7 @@ body.is-resizing {
   letter-spacing: 0.04em;
 }
 
-/* まだ読み込んでいないとき */
+/* まだ読み込んでいないとき・KMZ のチェックをすべて外したとき(写真の一覧の代わり) */
 .preview-empty {
   margin: 0;
   padding: 24px 12px;
@@ -489,6 +489,35 @@ body.is-resizing {
 
 .file-name {
   min-width: 0;
+}
+
+/* KMZ の番号の左のチェック(app.js の kmzCheck)。ファイル名を押しても切り替えられる */
+label.file-name {
+  cursor: pointer;
+}
+
+.file-check {
+  width: 16px;
+  height: 16px;
+  margin: 0 6px 0 0;
+  vertical-align: -3px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.file-check:disabled {
+  cursor: not-allowed;
+}
+
+/* チェックを外した KMZ(写真を一覧に出さず、保存もしない)は薄く表示する */
+.file-line.is-off .file-name,
+.file-line.is-off .file-stat {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.file-line.is-off .file-badge {
+  opacity: 0.45;
 }
 
 .file-stat {
@@ -553,6 +582,11 @@ body.is-resizing {
 }
 
 .data-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* 写真の一覧は KMZ のチェックを外すと行を隠すので、後ろの行がすべて隠れている行も最後の行として扱う */
+.photo-table tbody tr:not(:has(~ tr:not([hidden]))) td {
   border-bottom: none;
 }
 
@@ -628,6 +662,39 @@ body.is-resizing {
   color: var(--muted);
   font-size: 0.85rem;
   font-variant-numeric: tabular-nums;
+}
+
+/* No. の左のチェック(入れた写真だけを保存する: app.js の photoRow)。No. の文字を押しても切り替えられる */
+.photo-table .info-no {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  cursor: pointer;
+}
+
+.photo-check {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.photo-check:disabled,
+.photo-table .info-no:has(.photo-check:disabled) {
+  cursor: not-allowed;
+}
+
+/* チェックを外した(保存しない)写真の行は、名称・写真を薄くする */
+.photo-table tr.is-unchecked .info-name,
+.photo-table tr.is-unchecked .info-time {
+  color: var(--muted);
+}
+
+.photo-table tr.is-unchecked .thumb-button img,
+.photo-table tr.is-unchecked .thumb-missing {
+  opacity: 0.45;
 }
 
 .photo-table .info-name {

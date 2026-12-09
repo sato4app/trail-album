@@ -28,7 +28,7 @@ function init() {
       showMessage('');
       $('map').hidden = false;
       $('mapLegend').hidden = false;
-      updateMap($('map'), view, { fit, selectPhoto: (p) => notifySelectToOpener(p.no), openPhoto });
+      updateMap($('map'), view, { fit, selectPhoto: (p) => notifySelectToOpener(p.id), openPhoto });
       renderLegend($('mapLegend'), view.legend);
     },
     onSelect: openPhotoPopup
@@ -52,11 +52,12 @@ function setupPhotoDialog() {
   });
 }
 
-// photo は updateMap に渡した写真の1つ(blob は元の写真)
+// photo は updateMap に渡した写真の1つ(blob は元の写真。no は保存の通し番号で、保存しない写真は null)
 function openPhoto(photo) {
   $('dialogImage').src = URL.createObjectURL(photo.blob);
   $('dialogImage').alt = photo.name;
-  $('dialogCaption').textContent = [`No.${photo.no}`, photo.name, photo.timeLabel].filter(Boolean).join('  ');
+  const no = photo.no === null ? '' : `No.${photo.no}`;
+  $('dialogCaption').textContent = [no, photo.name, photo.timeLabel].filter(Boolean).join('  ');
   $('photoDialog').showModal();
 }
 

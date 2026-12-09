@@ -3,6 +3,7 @@
 // 読み込んだ KMZ・GPX ファイル(選んだとき)を、利用者が付けた名前のフォルダにまとめて、
 // フォルダへ直接保存するか、ZIP でダウンロードする。処理はすべてブラウザの中で行う。
 // KMZ・GPX はいくつでも読み込め、後から読み込んだものは今の内容に追加する(merge.js)。
+// 写真は、KMZ ごと・写真ごとのチェックで、保存するものを選べる(applySelection)。
 // 保存される内容(フォルダ・ファイルの木)は、名前やチェックを変えるたびに画面の中で作り直す。
 import { readKmz, KmzError } from './kmz-reader.js';
 import { readGpx, GpxError } from './gpx-reader.js';
@@ -21,6 +22,8 @@ import {
 import { setupColSplitter } from './col-splitter.js';
 import {
   planPhotos,
+  displayNameOf,
+  buildPhotoFileName,
   defaultSaveName,
   saveNameCandidates,
   checkSaveName,
@@ -47,11 +50,20 @@ import {
 const $ = (id) => document.getElementById(id);
 
 const state = {
-  kmzFiles: [],    // 読み込んだ KMZ(readKmz の結果。読み込んだ順。写真は読み込み済みのものと重ならない分だけ)
+  // 読み込んだ KMZ(readKmz の結果。読み込んだ順。写真は読み込み済みのものと重ならない分だけ)。
+  // チェックの状態として、KMZ に checked(KMZ のチェック)、写真に checked(写真のチェック)を持つ(どちらも最初は true)。
+  // KMZ の whole は、元の KMZ の写真をすべて持つか(重なりを除いた写真が無いか)
+  kmzFiles: [],
   album: null,     // kmzFiles をまとめたもの(merge.js の buildAlbum の結果)。KMZ が無ければ null
+  saveAlbum: null, // 保存する写真(チェックを入れた KMZ の、チェックを入れた写真)をまとめたもの。無ければ null(applySelection)
   segments: [],    // 読み込んだ GPX の経路(merge.js の addSegments で重なりを除いたもの。読み込んだ順)
   track: null,     // segments をまとめたもの(merge.js の buildTrack の結果)。GPX が無ければ null
-  photoRows: [],   // 写真の一覧に出している写真(保存の順。No. は保存の通し番号 no。地図にも使う)
+  // 写真の一覧の行(album のすべての写真。保存の順。地図にも使う)。
+  //   { key, photo, file, tr, el, no, displayName, fileName }
+  //   key は行の見分け(写真を選ぶときに使う)、photo は写真(kmzFiles の写真)、file はその写真の KMZ、
+  //   tr・el は行の要素。no(保存の通し番号。保存しない写真は null)・displayName・fileName は、
+  //   チェックを変えるたびに付け直す(applySelection)
+  photoRows: [],
   urls: [],        // プレビューで作った画像の URL(写真の一覧を作り直すときに解放する)
   busy: false,     // 読み込み中・保存中
   save: {
@@ -89,7 +101,7 @@ function init() {
   });
   setupDragAndDrop();
   setupColSplitter($('previewCols'), $('colSplitter'), $('kmzCol'));
-  connectMapWindow({ onSelect: (no) => selectPhoto(no, 'window') }); // 別ウインドウの地図でマーカーを押した
+  connectMapWindow({ onSelect: (key) => selectPhoto(key, 'window') }); // 別ウインドウの地図でマーカーを押した
   $('btnClearAll').addEventListener('click', onClearAll);
   $('btnClearKmz').addEventListener('click', onClearKmz);
   $('btnClearGpx').addEventListener('click', onClearGpx);
@@ -219,8 +231,9 @@ async function loadKmz(file, progress) {
       const photo = photos[i];
       photo.blob = new Blob([photo.bytes], { type: photo.type });
       photo.thumb = await createThumbnail(photo.blob);
+      photo.checked = true;
     }
-    state.kmzFiles.push({ ...kmz, photos });
+    state.kmzFiles.push({ ...kmz, photos, checked: true, whole: photos.length === kmz.photos.length });
     const note = dupCount > 0 ? `(読み込み済みの写真と同じ ${dupCount} 枚は除きました)` : '';
     return { message: `「${file.name}」を読み込み、写真を ${photos.length} 枚追加しました。${note}`, kind: 'ok' };
   } catch (err) {
@@ -310,17 +323,23 @@ function showKmzPreview({ fit = true } = {}) {
   $('btnClearKmz').hidden = !album;
   updatePreviewSection();
 
-  // 写真は保存の順(すべての KMZ を通した撮影日時の順)に並べ、No. は保存するファイル名・Excel と同じ通し番号にする
-  state.photoRows = album ? planPhotos(album) : [];
   if (album) {
-    // KMZ ごとの写真の枚数(読み込み済みの写真と同じものを除いた、一覧に出している枚数)
-    $('sumFile').replaceChildren(...album.files.map((f, i) =>
-      fileLine(fileNo(i), f.fileName, PHOTO_COLOR, [`${f.photos.length} 枚`])
-    ));
+    // KMZ ごとの写真の枚数(読み込み済みの写真と同じものを除いた、一覧に出している枚数)。
+    // 番号の左に、KMZ のチェック(外すと、その KMZ の写真を一覧に出さず、保存もしない: kmzCheck)
+    $('sumFile').replaceChildren(...album.files.map((f, i) => {
+      const line = fileLine(fileNo(i), f.fileName, PHOTO_COLOR, [`${f.photos.length} 枚`], kmzCheck(f, fileNo(i)));
+      line.classList.toggle('is-off', !f.checked);
+      return line;
+    }));
     $('sumCount').textContent = `${album.photos.length} 枚`;
     $('sumCountItem').hidden = album.files.length < 2; // 1つならファイルの行と同じ数なので出さない
   }
+  // 写真は保存の順(すべての KMZ を通した撮影日時の順)に並べる。チェックは、KMZ を追加しても今の状態を残す。
+  // No. は、保存する写真に付ける保存の通し番号(保存するファイル名・Excel と同じ番号: applySelection)
+  const fileOf = new Map(state.kmzFiles.flatMap((f) => f.photos.map((p) => [p, f])));
+  state.photoRows = (album?.photos ?? []).map((photo, key) => ({ key, photo, file: fileOf.get(photo) }));
   $('photoRows').replaceChildren(...state.photoRows.map(photoRow));
+  applySelection();
   showMap({ fit });
   refreshSaveSection();
 }
@@ -368,12 +387,14 @@ const fileNo = (index) => String(index + 1);
 const segmentNo = (fileIndex, segmentIndex) => `${fileIndex + 1}-${segmentIndex + 1}`;
 
 // ファイル名の行: 左に番号(色は地図のマーカーの色)とファイル名、
-// 右にファイルごとの数(stats: 写真の枚数、記録地点数・移動距離)。数は行どうしで列をそろえる(style.css の .file-list)
-function fileLine(no, name, color, stats) {
+// 右にファイルごとの数(stats: 写真の枚数、記録地点数・移動距離)。数は行どうしで列をそろえる(style.css の .file-list)。
+// check(チェックボックス。KMZ だけ)を渡すと番号の左に置き、ファイル名を押してもチェックを切り替えられるようにする
+function fileLine(no, name, color, stats, check = null) {
   const div = document.createElement('div');
   div.className = 'file-line';
-  const nameEl = document.createElement('span');
+  const nameEl = document.createElement(check ? 'label' : 'span');
   nameEl.className = 'file-name';
+  if (check) nameEl.append(check);
   nameEl.append(fileBadge(no, color), name);
   div.append(nameEl, ...stats.map((text) => {
     const span = document.createElement('span');
@@ -442,13 +463,83 @@ function timeCell(segment) {
   return td;
 }
 
+// ===== 保存する写真を選ぶ(KMZ・写真のチェック) =====
+
+// KMZ のファイル名の行の、番号の左のチェック(file は state.kmzFiles の1つ、no は KMZ の番号)。
+// 外すと、その KMZ の写真を写真の一覧(と地図)に出さず、保存もしない。
+// 入れ直すと、その KMZ の写真のチェックをすべて入れる
+function kmzCheck(file, no) {
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  box.className = 'file-check';
+  box.checked = file.checked;
+  box.disabled = state.busy;
+  box.title = 'チェックを外すと、この KMZ の写真を一覧に出さず、保存もしません';
+  box.setAttribute('aria-label', `KMZ ${no} の写真を一覧に出して保存する`);
+  box.addEventListener('change', () => {
+    file.checked = box.checked;
+    if (file.checked) for (const photo of file.photos) photo.checked = true;
+    box.closest('.file-line').classList.toggle('is-off', !file.checked);
+    onSelectionChange();
+  });
+  return box;
+}
+
+// チェックを変えたら、写真の一覧・地図・保存される内容を合わせる
+// (地図の中心・縮尺は変えない。写真の一覧は作り直さずに、行ごとに合わせる: チェックのフォーカスを失わないように)
+function onSelectionChange() {
+  applySelection();
+  showMap({ fit: false });
+  renderSavePreview();
+}
+
+// チェックから、保存する写真(state.saveAlbum)と、写真ごとの保存の通し番号(No.)・名称・ファイル名を決め直し、
+// 写真の一覧の表示(行を出すか・No. など)と、「保存される内容」の写真のファイル名の一覧を合わせる。
+// 保存する写真は、チェックを入れた KMZ の、チェックを入れた写真。No. は保存する写真だけに、保存の順で 1 から付ける
+// (保存するファイル名・Excel の No. と同じ番号。保存しない写真には付けない)
+function applySelection() {
+  const files = state.kmzFiles
+    .filter((f) => f.checked)
+    .map((f) => {
+      const photos = f.photos.filter((p) => p.checked);
+      // 元の KMZ の写真をすべて保存するか(そうなら、KMZ が1つのときは元のファイルのまま保存できる: naming.js の buildSavePlan)
+      return { ...f, photos, whole: f.whole && photos.length === f.photos.length };
+    })
+    .filter((f) => f.photos.length > 0);
+  const saveAlbum = buildAlbum(files);
+  state.saveAlbum = saveAlbum;
+
+  const planned = saveAlbum ? planPhotos(saveAlbum) : [];
+  const planOf = new Map(planned.map((p, i) => [saveAlbum.photos[i], p]));
+  for (const row of state.photoRows) {
+    const plan = planOf.get(row.photo);
+    row.no = plan ? plan.no : null;
+    row.displayName = plan ? plan.displayName : displayNameOf(row.photo, null);
+    row.fileName = plan ? plan.fileName : buildPhotoFileName(null, row.photo);
+    updatePhotoRow(row);
+  }
+  // KMZ のチェックをすべて外したら、写真の一覧の代わりに案内を出す
+  const anyShown = state.photoRows.some((row) => row.file.checked);
+  $('photoTableWrap').hidden = !anyShown;
+  $('photoNone').hidden = anyShown || state.photoRows.length === 0;
+
+  // 写真のファイル名の一覧(名前を変えても変わらないので、チェックを変えたときだけ作る。出すかどうかは renderSavePreview)
+  $('savePhotosSummary').textContent = `写真のファイル名を見る(${planned.length} 枚)`;
+  $('savePhotoList').replaceChildren(...planned.map((p) => {
+    const li = document.createElement('li');
+    li.textContent = p.fileName;
+    return li;
+  }));
+}
+
 // ===== 地図 =====
 // 写真の撮影場所と、移動経路の記録地点をすべてマーカーで出す(KMZ・GPX のどちらかがあるときだけ)。
-// fit が false なら、地図の中心・縮尺は今のままにする(KMZ・GPX をクリアしたとき)。
+// 写真は、写真の一覧に出している写真(チェックを入れた KMZ の写真)。保存しない写真は、円を薄くする。
+// fit が false なら、地図の中心・縮尺は今のままにする(KMZ・GPX をクリアしたとき・チェックを変えたとき)。
 // 「内容を確かめる」が表示されてから呼ぶこと(隠れていると地図の大きさを測れない)。
 // 地図を別ウインドウで開いていれば、そちらにも同じ内容を出す(map-window.js)
 function showMap({ fit = true } = {}) {
-  const hasData = state.photoRows.length > 0 || !!state.track;
+  const hasData = !!state.album || !!state.track;
   $('mapBlock').hidden = !hasData;
   // 地図を出している間は、画面の幅いっぱいに広げる(広がった分は GPX・地図の列に回る: style.css)
   document.body.classList.toggle('is-wide', hasData && canShowMap());
@@ -464,12 +555,15 @@ function showMap({ fit = true } = {}) {
   }
 
   const files = state.track?.files ?? [];
+  const rows = state.photoRows.filter((row) => row.file.checked);
+  const unsaved = rows.filter((row) => row.no === null).length;
   // マーカーに出す日時は、KMZ・GPX に記録された日時(日本時間。秒まで)
   const timeLabel = (ms) => (Number.isFinite(ms) ? formatJstDateTimeSeconds(ms) : '');
-  // 写真は、マーカーを押したときに出す縮小版(thumb)と、別ウインドウで元の写真を大きく表示するための元の写真(blob)も渡す
+  // 写真は、マーカーを押したときに出す縮小版(thumb)と、別ウインドウで元の写真を大きく表示するための元の写真(blob)も渡す。
+  // id は写真の一覧の行の key(No. はチェックで変わるので、写真を選ぶときは key で見分ける)
   const view = {
-    photos: state.photoRows.map((p) => ({
-      lat: p.lat, lng: p.lng, no: p.no, name: p.displayName, timeLabel: timeLabel(p.timeMs),
+    photos: rows.map(({ key, photo: p, no, displayName }) => ({
+      id: key, lat: p.lat, lng: p.lng, no, name: displayName, timeLabel: timeLabel(p.timeMs),
       thumb: p.thumb ? { blob: p.thumb.blob, width: p.thumb.width, height: p.thumb.height } : null,
       blob: p.blob
     })),
@@ -480,16 +574,20 @@ function showMap({ fit = true } = {}) {
     }))),
     // 凡例: 写真の撮影場所と、GPX(1, 2 …)ごとの記録地点の色
     legend: [
-      ...(state.photoRows.length > 0
-        ? [{ color: PHOTO_COLOR, text: `写真の撮影場所(${state.photoRows.length} 枚)`, kind: 'photo' }]
+      ...(rows.length > 0
+        ? [{
+          color: PHOTO_COLOR,
+          text: `写真の撮影場所(${rows.length} 枚${unsaved > 0 ? `。保存しない ${unsaved} 枚は薄い色` : ''})`,
+          kind: 'photo'
+        }]
         : []),
       ...files.map((f, i) => ({ color: trackColor(i), text: `GPX ${fileNo(i)} の移動経路・記録地点`, kind: 'track' }))
     ]
   };
   // 地図の写真のマーカーを押したら、写真の一覧のその行に枠を付ける。出した縮小版を押したら、
   // 写真の一覧の「拡大表示」と同じく、元の写真を大きく表示する
-  const selectOnMap = (p) => selectPhoto(p.no, 'map');
-  const openPhotoOnMap = (p) => openPhoto(state.photoRows.find((row) => row.no === p.no));
+  const selectOnMap = (p) => selectPhoto(p.id, 'map');
+  const openPhotoOnMap = (p) => openPhoto(state.photoRows.find((row) => row.key === p.id));
   // 地図の右上に「別ウインドウで開く」を出す
   const windowLink = { href: MAP_WINDOW_PAGE, target: MAP_WINDOW_NAME, open: openMapWindow };
   updateMap($('map'), view, { fit, selectPhoto: selectOnMap, openPhoto: openPhotoOnMap, windowLink });
@@ -510,11 +608,13 @@ function cell(text, className) {
   return td;
 }
 
-// 写真の一覧の1行: 1列目に No.(保存の通し番号)・名称・撮影日時・緯度, 経度を1行ずつ、
-// 2列目に写真(押すと、地図でその写真の場所に縮小版を出す: selectPhoto)、3列目にボタン(拡大表示・縮小版をコピー・写真を保存)
-function photoRow(photo) {
+// 写真の一覧の1行(row は state.photoRows の1つ): 1列目にチェック・No.(保存の通し番号)・名称・撮影日時・緯度, 経度を
+// 1行ずつ、2列目に写真(押すと、地図でその写真の場所に縮小版を出す: selectPhoto)、3列目にボタン(拡大表示・縮小版をコピー・
+// 写真を保存)。チェックで変わるところ(行を出すか・No.・名称・ボタンの説明など)は updatePhotoRow で合わせる
+function photoRow(row) {
+  const { photo } = row;
   const tr = document.createElement('tr');
-  tr.dataset.no = String(photo.no);
+  tr.dataset.key = String(row.key);
 
   const infoCell = cell('', 'col-info');
   const line = (text, className) => {
@@ -524,30 +624,42 @@ function photoRow(photo) {
     infoCell.append(div);
     return div;
   };
-  line(`No.${photo.no}`, 'info-no');
-  const nameLine = line(photo.displayName, 'info-name');
-  if (!photo.name) nameLine.classList.add('is-fallback');
-  nameLine.title = `保存するファイル名: ${photo.fileName}`;
+  // No. の左のチェック(入れた写真だけを保存する)。No. の文字を押しても切り替えられる
+  const check = document.createElement('input');
+  check.type = 'checkbox';
+  check.className = 'photo-check';
+  check.disabled = state.busy;
+  check.title = 'チェックを入れた写真だけを、「保存する」で保存します';
+  check.addEventListener('change', () => {
+    photo.checked = check.checked;
+    onSelectionChange();
+  });
+  const noText = document.createElement('span');
+  const noLine = document.createElement('label');
+  noLine.className = 'info-no';
+  noLine.append(check, noText);
+  infoCell.append(noLine);
+  const nameLine = line('', 'info-name');
   const hasTime = Number.isFinite(photo.timeMs);
   const timeLine = line(hasTime ? formatJstDateTime(photo.timeMs) : '(撮影日時なし)', 'info-time');
   if (!hasTime) timeLine.classList.add('is-empty');
   line(`${photo.lat.toFixed(6)}, ${photo.lng.toFixed(6)}`, 'info-pos');
 
   const thumbCell = cell('', 'col-thumb');
+  let thumbButton = null;
   if (photo.thumb) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'thumb-button';
-    button.title = '地図で、この写真の場所を表示';
-    button.setAttribute('aria-label', `${photo.displayName} の場所を地図で表示`);
+    thumbButton = document.createElement('button');
+    thumbButton.type = 'button';
+    thumbButton.className = 'thumb-button';
+    thumbButton.title = '地図で、この写真の場所を表示';
     const img = document.createElement('img');
     img.src = objectUrl(photo.thumb.blob);
     img.alt = '';
     img.width = photo.thumb.width;
     img.height = photo.thumb.height;
-    button.append(img);
-    button.addEventListener('click', () => selectPhoto(photo.no, 'list'));
-    thumbCell.append(button);
+    thumbButton.append(img);
+    thumbButton.addEventListener('click', () => selectPhoto(row.key, 'list'));
+    thumbCell.append(thumbButton);
   } else {
     const span = document.createElement('span');
     span.className = 'thumb-missing';
@@ -560,33 +672,59 @@ function photoRow(photo) {
   const noCopy = canCopyImage
     ? notViewable
     : 'このブラウザでは縮小版をコピーできません(Chrome・Edge などで使えます)';
+  const saveButton = actionButton('写真を保存', '', '', () => saveImage(photo.blob, row.fileName));
   const actions = document.createElement('div');
   actions.className = 'photo-actions';
   actions.append(
-    actionButton(photo, '拡大表示', '元の写真を大きく表示します', notViewable, () => openPhoto(photo)),
-    actionButton(photo, '縮小版をコピー',
+    actionButton('拡大表示', '元の写真を大きく表示します', notViewable, () => openPhoto(row)),
+    actionButton('縮小版をコピー',
       `写真の縮小版(長辺 ${THUMB_LONG_SIDE}px まで。左の写真・Excel の画像と同じもの)をコピーします。` +
       'そのまま貼り付けて使えます(元の画質の写真は「写真を保存」か、保存した photos フォルダの写真を使ってください)',
       noCopy, (button) => onCopyImage(button, photo.thumb.blob)),
-    actionButton(photo, '写真を保存', `元の写真を「${photo.fileName}」としてダウンロードします`,
-      '', () => saveImage(photo))
+    saveButton
   );
   const actionsCell = cell('', 'col-actions');
   actionsCell.append(actions);
 
   tr.append(infoCell, thumbCell, actionsCell);
+  row.tr = tr;
+  row.el = { check, no: noText, name: nameLine, thumb: thumbButton, actions: [...actions.children], save: saveButton };
   return tr;
 }
 
-// 写真の一覧のボタン。disabledReason があれば押せなくし、理由をツールチップに出す
-function actionButton(photo, label, title, disabledReason, onClick) {
+// 写真の一覧の行(row)の表示を、チェックの状態と No.・名称・ファイル名に合わせる(applySelection から呼ぶ)。
+// KMZ のチェックを外した写真の行は隠す。チェックを外した写真は、No. の代わりに「保存しない」と出し、行を薄くする
+function updatePhotoRow(row) {
+  const { photo, tr, el } = row;
+  tr.hidden = !row.file.checked;
+  tr.classList.toggle('is-unchecked', !photo.checked);
+  el.check.checked = photo.checked;
+  el.no.textContent = row.no === null ? '保存しない' : `No.${row.no}`;
+  const label = photoLabel(row);
+  el.check.setAttribute('aria-label', `保存する: ${label}`);
+  el.name.textContent = row.displayName;
+  el.name.classList.toggle('is-fallback', !photo.name);
+  el.name.title = row.no === null ? '' : `保存するファイル名: ${row.fileName}`;
+  el.thumb?.setAttribute('aria-label', `${row.displayName} の場所を地図で表示`);
+  for (const button of el.actions) button.setAttribute('aria-label', `${button.dataset.action}: ${label}`);
+  el.save.title = `元の写真を「${row.fileName}」としてダウンロードします`;
+}
+
+// 写真の呼び名(「No.3 箕面大滝」。保存しない写真は No. を付けない)
+function photoLabel(row) {
+  return row.no === null ? row.displayName : `No.${row.no} ${row.displayName}`;
+}
+
+// 写真の一覧のボタン。disabledReason があれば押せなくし、理由をツールチップに出す。
+// 読み上げ用の名前(どの写真のボタンか)は、updatePhotoRow で付ける
+function actionButton(label, title, disabledReason, onClick) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'btn btn-mini';
   button.textContent = label;
+  button.dataset.action = label;
   button.title = disabledReason || title;
   button.disabled = !!disabledReason;
-  button.setAttribute('aria-label', `${label}: No.${photo.no} ${photo.displayName}`);
   button.addEventListener('click', () => onClick(button));
   return button;
 }
@@ -603,32 +741,34 @@ async function onCopyImage(button, blob) {
   }
 }
 
-// 元の写真を大きく表示する
-function openPhoto(photo) {
-  photo.fullUrl ??= objectUrl(photo.blob);
-  $('dialogImage').src = photo.fullUrl;
-  $('dialogImage').alt = photo.displayName;
+// 元の写真を大きく表示する(row は state.photoRows の1つ)
+function openPhoto(row) {
+  const { photo } = row;
+  row.fullUrl ??= objectUrl(photo.blob);
+  $('dialogImage').src = row.fullUrl;
+  $('dialogImage').alt = row.displayName;
   const time = Number.isFinite(photo.timeMs) ? `  ${formatJstDateTime(photo.timeMs)}` : '';
-  $('dialogCaption').textContent = `No.${photo.no}  ${photo.displayName}${time}`;
+  const no = row.no === null ? '' : `No.${row.no}  `;
+  $('dialogCaption').textContent = `${no}${row.displayName}${time}`;
   $('photoDialog').showModal();
 }
 
 // ===== 写真を選ぶ(写真の一覧と地図を結ぶ) =====
-// 写真の一覧のその写真(通し番号 no)の行に枠を付け(ほかの行の枠は外す)、地図(画面と、開いていれば別ウインドウ)に
+// 写真の一覧のその写真(行の key)の行に枠を付け(ほかの行の枠は外す)、地図(画面と、開いていれば別ウインドウ)に
 // その写真の縮小版の吹き出しを出す。枠は、ほかの写真を選ぶか、KMZ を読み込み直す・クリアするまで残す
 // (吹き出しを閉じても残す)。from はどこで選んだか:
 //   'list'   … 写真の一覧の写真を押した。画面の地図が見えるようにスクロールする
 //   'map'    … 画面の地図のマーカーを押した。スクロールはしない(地図が見えなくならないように)
 //   'window' … 別ウインドウの地図のマーカーを押した。スクロールはしない
-function selectPhoto(no, from) {
-  for (const tr of $('photoRows').rows) tr.classList.toggle('is-selected', Number(tr.dataset.no) === no);
+function selectPhoto(key, from) {
+  for (const tr of $('photoRows').rows) tr.classList.toggle('is-selected', Number(tr.dataset.key) === key);
   if (from === 'list' && !$('mapBlock').hidden && canShowMap()) {
     const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
     $('map').scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
   }
   // マーカーを押した地図には、もう吹き出しが出ている(出ていれば、そのままにする)
-  openPhotoPopup(no);
-  selectInMapWindow(no);
+  openPhotoPopup(key);
+  selectInMapWindow(key);
 }
 
 // ===== 保存 =====
@@ -661,7 +801,8 @@ function setSaveName(name) {
   renderSavePreview();
 }
 
-// 読み込んだ内容が変わったら(読み込み・クリア)、名前の既定値と候補、写真のファイル名の一覧を作り直す。
+// 読み込んだ内容が変わったら(読み込み・クリア)、名前の既定値と候補を作り直す。
+// 名前の既定値と候補は、チェックに関わらず、読み込んだすべての KMZ・GPX から作る(チェックを変えても名前が変わらないように)。
 // 利用者が名前を変えていなければ、名前も既定値に合わせる(変えていれば、そのまま残す)。
 // KMZ・GPX をすべてクリアしたら「保存する」を隠し、名前を変えたことも忘れる
 function refreshSaveSection() {
@@ -689,22 +830,13 @@ function refreshSaveSection() {
     button.title = `名前を「${name}」にします`;
     return button;
   }));
-
-  // 写真のファイル名の一覧(名前を変えても変わらないので、読み込んだ内容が変わったときだけ作る)
-  const photos = state.photoRows;
-  $('savePhotos').hidden = photos.length === 0;
-  $('savePhotosSummary').textContent = `写真のファイル名を見る(${photos.length} 枚)`;
-  $('savePhotoList').replaceChildren(...photos.map((p) => {
-    const li = document.createElement('li');
-    li.textContent = p.fileName;
-    return li;
-  }));
   renderSavePreview();
 }
 
-// 名前・チェック・保存先から、保存される内容(木)を作り直し、保存ボタンを押せるかを決める
+// 名前・チェック・保存先から、保存される内容(木)を作り直し、保存ボタンを押せるかを決める。
+// 写真は、保存する写真(写真の一覧でチェックを入れた写真: state.saveAlbum)だけ
 function renderSavePreview() {
-  const { album, track, busy } = state;
+  const { album, saveAlbum, track, busy } = state;
   if (!album && !track) return;
   const input = $('saveName');
   const check = checkSaveName(input.value);
@@ -735,7 +867,7 @@ function renderSavePreview() {
 
   // 保存される内容。名前が空のときは「（名前未入力）」と薄く出す(保存ボタンは押せない)
   const plan = buildSavePlan({
-    album,
+    album: saveAlbum,
     track,
     name: check.name || '（名前未入力）',
     includeKmz: state.save.includeKmz,
@@ -748,11 +880,18 @@ function renderSavePreview() {
     contents.push(treeItem(PHOTOS_DIR, `写真 ${plan.photos.length} 枚(元の画質のまま)`, 'folder'));
   }
   $('savePhotos').hidden = plan.photos.length === 0; // 写真を保存しないときは、写真のファイル名の一覧も出さない
-  // KMZ・GPX は、1つなら元のファイルのまま、2つ以上なら1つにまとめたもの
+  // GPX は、1つなら元のファイルのまま、2つ以上なら1つにまとめたもの。
+  // KMZ は、元のファイルのまま保存できる(写真をすべて保存する KMZ が1つだけの)とき以外は、保存する写真だけでまとめたもの
   const sourceNote = (kind, count) => (count === 1
     ? `読み込んだ ${kind}(元のファイルのまま)`
     : `読み込んだ ${kind} ${count} ファイルを1つにまとめたもの`);
-  if (plan.kmz) contents.push(treeItem(plan.kmz.fileName, sourceNote('KMZ', plan.kmz.count), 'file', [], noName));
+  const kmzNote = ({ count, original }) => {
+    if (original || (count > 1 && plan.photos.length === album.photos.length)) return sourceNote('KMZ', count);
+    return count === 1
+      ? '読み込んだ KMZ から、保存する写真だけを入れたもの'
+      : `読み込んだ KMZ ${count} ファイルの、保存する写真を1つにまとめたもの`;
+  };
+  if (plan.kmz) contents.push(treeItem(plan.kmz.fileName, kmzNote(plan.kmz), 'file', [], noName));
   if (plan.gpx) contents.push(treeItem(plan.gpx.fileName, sourceNote('GPX', plan.gpx.count), 'file', [], noName));
   const zipName = `${plan.folderName}.zip`;
   if (canSaveToFolder) {
@@ -772,10 +911,13 @@ function renderSavePreview() {
 
   // 保存ボタンを押せないときは、理由をボタンの下に出す
   const loadedKinds = [album && 'KMZ', track && 'GPX'].filter(Boolean).join(' か ');
+  const noPhotos = !!album && state.save.includeKmz && !saveAlbum; // KMZ を保存するのに、チェックを入れた写真が無い
   const reason = noName
     ? '名前を入力すると保存できます。'
     : contents.length === 0
-      ? `保存するものがありません。「保存するもの」の ${loadedKinds} にチェックを入れてください。`
+      ? (noPhotos
+        ? '保存する写真がありません。「内容を確かめる」の写真の一覧で、保存する写真にチェックを入れてください。'
+        : `保存するものがありません。「保存するもの」の ${loadedKinds} にチェックを入れてください。`)
       : '';
   $('saveBlocked').textContent = reason;
   $('saveBlocked').hidden = !reason;
@@ -896,22 +1038,23 @@ async function onSaveZip() {
 }
 
 // 保存する内容を、押した時点の名前・チェックで決める(画面の「保存される内容」と同じ規則)。
+// 写真は、写真の一覧でチェックを入れた写真だけ(album は state.saveAlbum)。
 // 名前が空・保存するファイルが無いときは null(保存ボタンは押せなくしてあるが、念のため確かめる)
 function prepareOutput() {
   const name = checkSaveName($('saveName').value).name;
   if (!name) return null;
   const plan = buildSavePlan({
-    album: state.album,
+    album: state.saveAlbum,
     track: state.track,
     name,
     includeKmz: state.save.includeKmz,
     includeGpx: state.save.includeGpx
   });
   if (!plan.xlsxFileName && !plan.kmz && !plan.gpx) return null;
-  return { album: state.album, track: state.track, nowMs: Date.now(), plan };
+  return { album: state.saveAlbum, track: state.track, nowMs: Date.now(), plan };
 }
 
-// 保存の共通処理: Excel を作り(KMZ を保存するとき)、KMZ・GPX をそろえ(2つ以上なら1つにまとめる)、
+// 保存の共通処理: Excel を作り(KMZ を保存するとき)、KMZ・GPX をそろえ(元のファイルのまま保存できなければ1つにまとめる)、
 // 保存する内容(entries)を save に渡す。save(entries, onFileDone) は完了メッセージを返す。
 // 進み具合は、保存したファイルの数で出す
 async function runOutput(output, save, label) {
@@ -926,7 +1069,7 @@ async function runOutput(output, save, label) {
     }
     if (plan.kmz) {
       let data = album.files[0].kmzBytes;
-      if (plan.kmz.count > 1) {
+      if (!plan.kmz.original) {
         showProgress('KMZ をまとめています…');
         data = await buildMergedKmz(plan.photos, plan.folderName);
       }
@@ -963,6 +1106,8 @@ function setBusy(busy) {
   for (const id of ['btnPickFile', 'btnClearAll', 'btnClearKmz', 'btnClearGpx', 'btnPickSaveDir']) {
     $(id).disabled = busy;
   }
+  // KMZ・写真のチェック(保存の途中で、保存する写真を変えないように)
+  for (const box of document.querySelectorAll('.file-check, .photo-check')) box.disabled = busy;
   // 保存先の「クリア」と、保存の設定・保存ボタンは、ほかの条件でも押せなくするので別に扱う
   updateSaveDirLabel();
   $('dropZone').classList.toggle('is-disabled', busy);

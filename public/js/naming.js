@@ -103,25 +103,28 @@ export function checkSaveName(text) {
   };
 }
 
-// 画面と Excel に出す名称。空のときは「写真001」のように番号で補う
+// 画面と Excel に出す名称。空のときは「写真001」のように番号で補う。
+// 番号の無い(no が null: 保存しない)写真は「(名称なし)」にする
 export function displayNameOf(photo, no) {
-  return photo.name || `写真${pad3(no)}`;
+  return photo.name || (no === null ? '(名称なし)' : `写真${pad3(no)}`);
 }
 
 // 写真のファイル名: 番号3桁_YYYYMMDD-HHmm_名称.拡張子
 // 撮影日時が無ければ日時部分を、名称が空なら名称部分を省く。
+// 番号の無い(no が null: 保存しない)写真は番号部分を省く(写真の一覧の「写真を保存」で1枚だけ保存するとき)。
+// 省いて何も残らなければ「写真」にする。
 // 名称部分の空白(全角の空白・改行・タブを含む)は _ に置き換える(箕面 大滝 → 箕面_大滝)。
 // 名称に元からある - は、利用者が意図して付けたものとして残す(Minoh - Falls → Minoh_-_Falls)。
 // 続く空白や、空白の前後にある _ は1つの _ にまとめる(見分けが付かないため)。
 // 写真はもともと名前を付け直して保存するので、空白を含めなければ Excel の「写真ファイル」の
 // ハイパーリンクで空白の扱い(%20 への置き換え)を気にしなくてよい。
 export function buildPhotoFileName(no, photo) {
-  const parts = [pad3(no)];
+  const parts = no === null ? [] : [pad3(no)];
   if (Number.isFinite(photo.timeMs)) parts.push(formatJstCompact(photo.timeMs));
   // 先に sanitizeName で前後の空白を除いてから置き換える(名称の先頭・末尾が _ にならないように)
   const name = sanitizeName(photo.name).replace(/[\s_]*\s[\s_]*/gu, '_');
   if (name) parts.push(name);
-  return `${parts.join('_')}.${photo.ext}`;
+  return `${parts.join('_') || '写真'}.${photo.ext}`;
 }
 
 // 拡張子を除いたファイル名
@@ -130,7 +133,8 @@ export function baseNameOf(fileName) {
 }
 
 // 写真の番号(保存の通し番号)・名称・保存するファイル名を付ける(画面の写真の一覧と保存で共通)。
-// album は merge.js の buildAlbum の結果(photos は保存の順)
+// album は merge.js の buildAlbum の結果で、保存する写真(写真の一覧でチェックを入れた写真)だけをまとめたもの
+// (photos は保存の順。app.js の applySelection)
 export function planPhotos(album) {
   return album.photos.map((photo, i) => {
     const no = i + 1;
@@ -176,12 +180,16 @@ export function saveNameCandidates(album, track, nowMs) {
 }
 
 // 保存の計画: 出力フォルダ(名前 name)の中に置くものの名前を決める。
-//   { folderName, xlsxFileName, photos, kmz: { fileName, count } | null, gpx: { fileName, count } | null }
+//   { folderName, xlsxFileName, photos, kmz: { fileName, count, original } | null, gpx: { fileName, count } | null }
+// - album は保存する写真だけをまとめたもの(planPhotos と同じ。保存する写真が無ければ null)、track は buildTrack の結果
 // - includeKmz が true なら、KMZ から作るもの全部(Excel(<名前>.xlsx)・写真(photos フォルダ)・KMZ(<名前>.kmz))を
-//   保存する。false か KMZ が無ければ、どれも無し(xlsxFileName・kmz は null、photos は [])
+//   保存する。false か保存する写真が無ければ、どれも無し(xlsxFileName・kmz は null、photos は [])
 // - includeGpx が true なら、GPX(<名前>.gpx)を保存する
-// - count は読み込んだ KMZ・GPX の数(画面のファイルの一覧に出ているもの)。1つなら元のファイルのまま、
-//   2つ以上なら1つにまとめて保存する(merge-writer.js)
+// - count は、KMZ は保存する写真が入っている KMZ の数、GPX は読み込んだ GPX の数(画面のファイルの一覧に出ているもの)。
+//   GPX は、1つなら元のファイルのまま、2つ以上なら1つにまとめて保存する(merge-writer.js)
+// - KMZ は、保存する写真が1つの KMZ のもので、その KMZ の写真をすべて保存するときだけ、元のファイルのまま保存する
+//   (original が true。album.files の whole は、元の KMZ の写真をすべて持つか: app.js の applySelection)。
+//   そうでなければ、保存する写真だけで1つの KMZ を作る(merge-writer.js)
 export function buildSavePlan({ album, track, name, includeKmz, includeGpx }) {
   const useKmz = !!album && includeKmz;
   const useGpx = !!track && includeGpx;
@@ -189,7 +197,9 @@ export function buildSavePlan({ album, track, name, includeKmz, includeGpx }) {
     folderName: name,
     xlsxFileName: useKmz ? `${name}.xlsx` : null,
     photos: useKmz ? planPhotos(album) : [],
-    kmz: useKmz ? { fileName: `${name}.kmz`, count: album.files.length } : null,
+    kmz: useKmz
+      ? { fileName: `${name}.kmz`, count: album.files.length, original: album.files.length === 1 && album.files[0].whole }
+      : null,
     gpx: useGpx ? { fileName: `${name}.gpx`, count: track.files.length } : null
   };
 }
