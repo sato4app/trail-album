@@ -1276,12 +1276,13 @@ function renderSavePreview() {
   $('btnSaveZip').disabled = busy || !!reason;
 }
 
-// 「保存するもの」のチェック。count はその種類の読み込んだファイルの数(0 なら押せなくし、チェックを外して見せる)
+// 「保存するもの」のチェック。count はその種類の読み込んだファイルの数(0 なら押せなくし、チェックを外して見せる)。
+// 数は保存するファイルの数と取り違えないよう、「読み込み済み」と添える
 function setIncludeCheck(id, count, wanted, busy) {
   const box = $(id);
   box.checked = count > 0 && wanted;
   box.disabled = busy || count === 0;
-  $(`${id}Count`).textContent = count > 0 ? `(${count} ファイル)` : '(読み込んでいません)';
+  $(`${id}Count`).textContent = count > 0 ? `(${count} ファイルを読み込み済み)` : '(読み込んでいません)';
 }
 
 // 木の1項目(名前・説明・中身)。kind は 'folder' | 'zip' | 'file'(アイコンの違い: style.css)。
